@@ -10,7 +10,10 @@ from .geometry import normalize
 
 
 def read_capture(path):
-    doc = json.loads(Path(path).read_text())
+    return decode_capture(json.loads(Path(path).read_text()))
+
+
+def decode_capture(doc):
     if doc.get("version") != 1 or not doc["lines"]:
         raise ValueError("需要墨页采集文件")
     records = []

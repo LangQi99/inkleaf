@@ -1,5 +1,15 @@
 const $=id=>document.getElementById(id), pad=$("pad"), ctx=pad.getContext("2d");
 const prompts=["天光落在纸上","春风吹过山谷","我把今天写下","你好明天再见"];
+const notebook=document.body.hasAttribute("data-notebook");
+const changes=notebook&&window.BroadcastChannel?new BroadcastChannel("inkleaf-notebook"):null;
+if(notebook){
+  const wanted=Array.from(decodeURIComponent(location.hash.slice(1))).filter(c=>/^[一-鿿]$/u.test(c));
+  prompts.length=0;
+  for(let i=0;i<wanted.length;i+=5)prompts.push(wanted.slice(i,i+5).join(""));
+  $("prompt").value=prompts[0]||"天光落在纸上";
+  $("save-line").textContent="保存到本机字库";
+  document.querySelector(".capture p").textContent="每格写一字，核对预览后保存。笔迹只存到本机项目里。";
+}
 const lines=[];
 let pen=null, strokes=[], owners=[];
 const chars=()=>Array.from($("prompt").value.replace(/\s/g,""));
@@ -74,12 +84,30 @@ pad.onpointerup=e=>{
 pad.onpointercancel=()=>{pen=null;draw()};
 $("undo").onclick=()=>{owners.pop();strokes.pop();refresh()};
 $("prompt").oninput=refresh;
-$("save-line").onclick=()=>{
+$("save-line").onclick=async()=>{
   if(!chars().length || chars().some((_,i)=>!owners.includes(i))){
     $("message").textContent="还有格子没写，或需调整笔画归属。";return;
   }
-  lines.push({text:chars().join(""),width:pad.width,height:pad.height,strokes,owners});
+  const row={text:chars().join(""),width:pad.width,height:pad.height,strokes,owners};
+  if(notebook){
+    $("save-line").disabled=true;
+    try{
+      const reply=await fetch("/add",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({version:1,lines:[row]})});
+      const data=await reply.json();
+      if(!reply.ok)throw new Error(data.error);
+    }catch(e){$("message").textContent=e.message;return}
+    finally{$("save-line").disabled=false}
+  }
+  lines.push(row);
   strokes=[];owners=[];
+  if(notebook){
+    $("message").textContent="已保存「"+row.text+"」，可以回到试写页查看。";
+    $("prompt").value=prompts[lines.length]||"";
+    changes?.postMessage("refresh");
+    refresh();
+    return;
+  }
   $("message").textContent="本行已暂存。离开前请导出采集文件。";
   $("prompt").value=prompts[lines.length%prompts.length];refresh();
 };

@@ -13,6 +13,12 @@ dependencies = [
   "pypdfium2>=4.30",
 ]
 
+[project.optional-dependencies]
+notebook = [
+    "pymupdf==1.26.5",
+    "scikit-image>=0.25,<0.27",
+]
+
 [dependency-groups]
 dev = ["pytest>=8.3", "ruff>=0.11", "pypdf>=5.3"]
 

@@ -6,7 +6,34 @@
 
 [查看图 2 原始样本](data/figure2.png) · [查看同题复写](examples/crystal.png) · [训练记录](models/profile.json)
 
-## 启动
+## 原笔迹试写
+
+双击 `启动原笔迹试写.command` 打开 [本机试写页](http://127.0.0.1:8766)。写完一段话后，点「来源」可查看每个字的出处。右上角的「补写」按正文列出缺字。每格写一个字，检查预览再保存，新写法会立即生效。补写数据保存在 `local/ink-study/captures/`。
+
+新版优先使用笔记里的矢量轮廓和相邻字的间距。仓库包含分字索引与校准参数，原笔记、提取出的笔迹和补写记录保留在本机。已有本地字库的电脑可以直接使用。新克隆的项目会先用图 2 的描线、SDT 和本机补写记录，导入原稿后即可使用全部原字。
+
+在项目根目录运行以下命令即可从原稿重建字库。将 PDF 路径改成本机原文件的位置。索引按原文件的绘制对象编号建立，导入前会核对 SHA-256，适用于这份 25 页的原始文件。
+
+```bash
+uv sync --frozen --extra notebook
+uv run --extra notebook python -m inkleaf.assets
+uv run --extra notebook python -m inkleaf.notebook prepare "/路径/固体物理.pdf"
+uv run --extra notebook python -m inkleaf.notebook serve --open
+```
+
+可以单独导出样文、重新拟合校准参数或运行测试。复训使用本地字库，结果写入 `local/ink-study/pdf/summary.json`，保留仓库内的默认模型。
+
+```bash
+uv run --extra notebook python -m inkleaf.notebook write --file examples/bands.txt
+uv run --extra notebook python -m inkleaf.notebook train
+uv run --extra notebook python -m pytest -q
+```
+
+- 从 8 页中核对了 646 个字样，覆盖 222 种汉字。例文《能带的分类》共 112 个汉字位置，111 个沿用原字。「供」用「体」的单人旁和「共」组合，补写后会使用新字。
+- 按汉字划分五组，排除原适配器用过的 21 种字。其余 201 种字轮流留出，以笔迹轮廓监督拟合宽度、倾斜、纵向变化和笔画粗细。平均前景 Dice 从 0.415 提升到 0.448。这个指标衡量归一化后的墨迹重叠，跨题材的字形仍有差距。
+- 新版的 `strokes.json` 记录每个字的来源、位置、原稿页码与绘制对象编号。PDF 轮廓无法恢复实际书写时间和压力。原版的中线轨迹导出仍由下面的命令提供。
+
+## 启动图 2 版
 
 macOS 装好 [uv](https://docs.astral.sh/uv/) 后双击 `启动墨页.command`。已经下载好依赖的机器可以离线使用。关掉启动窗口即可停止这次服务。
 
@@ -33,9 +60,9 @@ uv run python -m inkleaf write --file examples/bands.txt --paper grid --size a4 
 
 纸张可选 `lined`、`grid`、`plain`。默认按内容收短末页，`--size a4` 保留整页。多行输入会给第一行画粉色高亮，可用 `--no-heading` 关闭。公式按纯文本逐符号书写。遇到字表外的字符会指出对应字符和码位。
 
-## 这次怎样训练
+## 图 2 版的训练方法
 
-个人字迹只取自 [图 2](data/figure2.png)。这张 400 × 384 的截图提供了 34 个汉字样本，覆盖 21 个不同汉字。另有 27 个数字、字母和符号样本用于拟合字形和排版。图 1 的文字整理为试写材料，图 1 的笔迹没有进入训练。
+原版个人字迹只取自 [图 2](data/figure2.png)。这张 400 × 384 的截图提供了 34 个汉字样本，覆盖 21 个不同汉字。另有 27 个数字、字母和符号样本用于拟合字形和排版。图 1 的文字整理为试写材料，图 1 的笔迹没有进入训练。
 
 1. [分字表](data/lines.json) 标出原图中每行的位置、字符和左右边界。[笔画标注](data/medians.json) 对应按阅读顺序从 0 起编的单字编号。每笔以一串 0 至 100 的局部横纵坐标表示，竖线分隔各笔。程序抑制横线与粉色底纹，在中心线两侧采样墨迹宽度。
 2. 冻结 [SDT 中文模型](https://github.com/dailenson/SDT) 的主干。书写者、字形和解码器各加一个秩为 8 的残差适配器，另训练压力估计头。每次从目标字以外抽取 12 个样本。共训练 36,913 个参数、100 步，默认推理强度 0.48。训练目标值只反映对样本轨迹的拟合程度。

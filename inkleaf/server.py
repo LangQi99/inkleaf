@@ -5,6 +5,7 @@ import json
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 from .assets import ROOT
 from .generator import Generator
@@ -27,6 +28,9 @@ def encode(buf):
 
 
 class Handler(BaseHTTPRequestHandler):
+    request_limits: ClassVar[dict[str, int]] = {"/write": 64000}
+    render_document = staticmethod(compose)
+
     def respond(self, status, ctype, body):
         self.send_response(status)
         self.send_header("Content-Type", ctype)
@@ -58,30 +62,34 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         port = self.server.server_port
         origins = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")]
-        if self.path != "/write" or self.headers.get("Origin") not in origins:
+        if self.path not in self.request_limits or self.headers.get("Origin") not in origins:
             return self.data(403, {"error": "请从本机编辑页生成"})
         try:
             length = int(self.headers.get("Content-Length", 0))
-            if not 0 < length <= 64000 or self.headers.get_content_type() != "application/json":
+            if (
+                not 0 < length <= self.request_limits[self.path]
+                or self.headers.get_content_type() != "application/json"
+            ):
                 raise ValueError("无效的正文请求")
             req = json.loads(self.rfile.read(length))
-            text = req["text"]
-            if not isinstance(text, str) or len(text) > 2000 or text.count("\n") > 240:
-                raise ValueError("编辑器一次支持 2000 字、240 个换行，可用命令行处理更长的文章。")
-            opts = Settings(**req["options"])
-            # PDFium must not render multiple documents concurrently.
-            with self.server.lock:
-                pdf, images, meta = compose(self.server.engine, text, opts)
-            self.data(
-                200, {"pdf": encode(pdf), "png": [encode(img) for img in images], "meta": meta}
-            )
-        except (ValueError, TypeError, KeyError, OverflowError) as exc:
+            self.data(200, self.submit(req))
+        except (ValueError, TypeError, KeyError, IndexError, OverflowError) as exc:
             self.data(400, {"error": str(exc)})
         except (BrokenPipeError, ConnectionResetError):
             pass
         except Exception:
             self.data(500, {"error": "生成失败，请查看本机终端。"})
             raise
+
+    def submit(self, req):
+        text = req["text"]
+        if not isinstance(text, str) or len(text) > 2000 or text.count("\n") > 240:
+            raise ValueError("编辑器一次支持 2000 字、240 个换行，可用命令行处理更长的文章。")
+        opts = Settings(**req["options"])
+        # PDFium must not render multiple documents concurrently.
+        with self.server.lock:
+            pdf, images, meta = self.render_document(self.server.engine, text, opts)
+        return {"pdf": encode(pdf), "png": [encode(img) for img in images], "meta": meta}
 
 
 def run(port, open_page, model_dir):

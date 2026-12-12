@@ -1,5 +1,14 @@
 const $=id=>document.getElementById(id);
 const editor=$("editor"), text=$("text"), statusLine=$("status");
+const notebook=document.body.hasAttribute("data-notebook");
+if(notebook){
+  $("em").value=43;
+  $("pen").closest(".row").hidden=true;
+  document.querySelector(".subtitle").textContent="原笔迹试写";
+  document.title="墨页 · 原笔迹试写";
+  $("json").download="字形来源.json";
+  $("json").textContent="来源";
+}
 let result=null, seed=42, page=0, samples={}, busy=false, urls=[];
 function refresh() {
   $("count").textContent=Array.from(text.value).length+" / 2000";
@@ -54,6 +63,7 @@ async function write(initial=false) {
     $("exports").hidden=false;
     $("workspace").classList.remove("zoomed");
     show(0);
+    if(notebook)showSources(data.meta);
     if(!initial&&window.innerWidth<760) document.querySelector(".desk").scrollIntoView({behavior:"smooth"});
   } catch(err) {
     statusLine.className="error";
@@ -75,5 +85,25 @@ for (const key of ["bands","crystal"]) {
   $(key).onclick=()=>{text.value=samples[key];dirty()};
 }
 fetch("/samples").then(r=>r.json()).then(data=>{
-  samples=data;text.value=samples.crystal;refresh();write(true);
+  samples=data;text.value=notebook?samples.bands:samples.crystal;refresh();write(true);
 }).catch(()=>{statusLine.textContent="示例加载失败，请检查本机服务。"});
+
+function showSources({hanzi, missing}){
+  const capture=document.querySelector(".capture-link");
+  const chars=Array.from(missing);
+  capture.href="/capture"+(chars.length?"#"+encodeURIComponent(missing):"");
+  capture.firstChild.textContent=chars.length?"补写 "+chars.length+" 字 ":"采集笔迹 ";
+  const stats=[];
+  const direct=(hanzi.pdf||0)+(hanzi.pen||0);
+  const generated=(hanzi.sdt||0)+(hanzi.guided||0)+(hanzi.structure||0);
+  if(direct)stats.push(direct+" 个原字");
+  if(hanzi.trace)stats.push(hanzi.trace+" 个描线字");
+  if(hanzi.component)stats.push(hanzi.component+" 个部件组合");
+  if(generated)stats.push(generated+" 个模型补字");
+  statusLine.textContent=stats.join(" · ");
+  if(missing)statusLine.textContent+="（"+chars.slice(0,8).join("")+(chars.length>8?"…":"")+"）";
+}
+if(notebook&&window.BroadcastChannel){
+  const updated=new BroadcastChannel("inkleaf-notebook");
+  updated.onmessage=()=>{if(!busy)write()};
+}
