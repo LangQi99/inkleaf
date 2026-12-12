@@ -1,0 +1,23 @@
+[project]
+name = "inkleaf"
+version = "0.1.0"
+description = "墨页 · 少量中文笔迹的个性化训练、生成与排版"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+  "numpy>=2.0,<3",
+  "Pillow>=11",
+  "scipy>=1.13",
+  "torch==2.8.0",
+  "torchvision==0.23.0",
+  "reportlab>=4.2",
+  "pypdfium2>=4.30",
+]
+
+[dependency-groups]
+dev = ["pytest>=8.3", "ruff>=0.11", "pypdf>=5.3"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100

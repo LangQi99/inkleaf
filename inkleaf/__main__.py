@@ -1,0 +1,54 @@
+import argparse
+from pathlib import Path
+
+from .generator import Generator
+from .layout import Settings
+from .pipeline import compose, save
+from .train import MODELS
+from .vision import Vision
+
+
+def main():
+    cli = argparse.ArgumentParser(prog="python -m inkleaf", description="墨页 · 个性化中文手写")
+    commands = cli.add_subparsers(dest="action", required=True)
+    serve = commands.add_parser("serve", help="本机编辑器")
+    serve.add_argument("--port", type=int, default=8765)
+    serve.add_argument("--open", action="store_true")
+    write = commands.add_parser("write", help="生成手写页")
+    group = write.add_mutually_exclusive_group(required=True)
+    group.add_argument("--text")
+    group.add_argument("--file", type=Path)
+    write.add_argument("--out", type=Path, default=Path("output"))
+    write.add_argument("--em", type=int, default=56)
+    write.add_argument("--seed", type=int, default=42)
+    write.add_argument("--paper", choices=["lined", "grid", "plain"], default="lined")
+    write.add_argument("--ink", choices=["black", "blue"], default="black")
+    write.add_argument("--size", choices=["a4", "note"], default="note")
+    write.add_argument("--pen", type=float, default=1.0)
+    write.add_argument("--no-heading", action="store_true")
+    write.add_argument(
+        "--vision", action="store_true", help="向已配置的多模态端点发送正文和笔迹进行审校排版"
+    )
+    for parser in (serve, write):
+        parser.add_argument("--model-dir", type=Path, default=MODELS)
+    args = cli.parse_args()
+    if args.action == "serve":
+        from .server import run
+
+        run(args.port, args.open, args.model_dir)
+        return
+    client = Vision() if args.vision else None
+    text = args.file.read_text(encoding="utf-8-sig") if args.file else args.text
+    opts = Settings(
+        args.seed, args.em, args.paper, args.ink, args.size, not args.no_heading, args.pen
+    )
+    try:
+        result = compose(Generator(args.model_dir), text, opts, client)
+    except ValueError as exc:
+        cli.error(str(exc))
+    save(args.out, result)
+    print(f"共 {len(result[1])} 页，已保存至 {args.out.resolve()}")
+
+
+if __name__ == "__main__":
+    main()

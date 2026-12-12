@@ -1,0 +1,79 @@
+const $=id=>document.getElementById(id);
+const editor=$("editor"), text=$("text"), statusLine=$("status");
+let result=null, seed=42, page=0, samples={}, busy=false, urls=[];
+function refresh() {
+  $("count").textContent=Array.from(text.value).length+" / 2000";
+  $("font-value").textContent=$("em").value;
+  $("pen-value").textContent=(Number($("pen").value)/100).toFixed(2);
+}
+function dirty() {
+  refresh();
+  if (result) {
+    statusLine.className="";
+    statusLine.textContent="已修改，生成后更新预览";
+    $("exports").hidden=true;
+  }
+}
+function link(content,type) {
+  const url=URL.createObjectURL(new Blob([content],{type}));
+  urls.push(url);return url;
+}
+const bytes=str=>Uint8Array.from(atob(str),c=>c.charCodeAt(0));
+function show(index) {
+  page=index;
+  $("page").hidden=false;
+  $("page").src=result.pages[index];
+  $("png").href=result.pages[index];
+  $("png").download="墨页-"+(index+1)+".png";
+  $("pagecount").textContent=result.pages.length+" 页";
+  $("which").textContent=(index+1)+" / "+result.pages.length;
+  $("pager").hidden=result.pages.length===1;
+  $("prev").disabled=!index;
+  $("next").disabled=index===result.pages.length-1;
+}
+async function write(initial=false) {
+  if(busy) return;
+  busy=true;
+  const options={seed,em:+$("em").value,pen:+$("pen").value/100,ink:editor.elements.ink.value,
+    paper:editor.elements.paper.value,size:editor.elements.size.value,heading:$("heading").checked};
+  const body=JSON.stringify({text:text.value,options});
+  $("exports").hidden=true;
+  $("paper").classList.add("busy");
+  $("shuffle").disabled=true;
+  editor.querySelectorAll("input,button,textarea").forEach(node=>node.disabled=true);
+  $("submit").querySelector("span").textContent="正在书写…";
+  statusLine.textContent="";statusLine.className="";
+  try {
+    const res=await fetch("/write",{method:"POST",headers:{"Content-Type":"application/json"},body});
+    const data=await res.json();
+    if(!res.ok) throw new Error(data.error);
+    urls.forEach(url=>URL.revokeObjectURL(url)); urls=[];
+    result={pages:data.png.map(s=>link(bytes(s),"image/png"))};
+    $("pdf").href=link(bytes(data.pdf),"application/pdf");
+    $("json").href=link(JSON.stringify(data.meta),"application/json");
+    $("exports").hidden=false;
+    $("workspace").classList.remove("zoomed");
+    show(0);
+    if(!initial&&window.innerWidth<760) document.querySelector(".desk").scrollIntoView({behavior:"smooth"});
+  } catch(err) {
+    statusLine.className="error";
+    statusLine.textContent=err.message;
+  } finally {
+    $("paper").classList.remove("busy");
+    editor.querySelectorAll("input,button,textarea").forEach(node=>node.disabled=false);
+    $("submit").querySelector("span").textContent="生成手写页";
+    $("shuffle").disabled=!result;busy=false;
+  }
+}
+editor.addEventListener("submit",e=>{e.preventDefault();write()});
+editor.addEventListener("input",dirty);
+$("prev").onclick=()=>show(page-1);
+$("next").onclick=()=>show(page+1);
+$("page").onclick=()=>$("workspace").classList.toggle("zoomed");
+$("shuffle").onclick=()=>{seed=crypto.getRandomValues(new Uint32Array(1))[0];write()};
+for (const key of ["bands","crystal"]) {
+  $(key).onclick=()=>{text.value=samples[key];dirty()};
+}
+fetch("/samples").then(r=>r.json()).then(data=>{
+  samples=data;text.value=samples.crystal;refresh();write(true);
+}).catch(()=>{statusLine.textContent="示例加载失败，请检查本机服务。"});

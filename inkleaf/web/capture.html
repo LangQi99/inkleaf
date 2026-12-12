@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>墨页 · 采集笔迹</title><link rel="icon" href="data:,"><link rel="stylesheet" href="/style.css">
+<script src="/capture.js" defer></script></head>
+<body>
+<header><div class="brand">墨页</div><span>采集笔迹</span><span class="capture-link" id="total">0 字</span></header>
+<div class="capture">
+  <div class="row"><label for="prompt">本行文字</label><input id="prompt" value="天光落在纸上" maxlength="8"><button id="undo">撤销一笔</button></div>
+  <p>按下方提示每格写一字，检查小字预览后保存。点选笔画归属可以调整分字。</p>
+  <canvas width="1200" height="250" id="pad" aria-label="手写区域"></canvas>
+  <div id="labels"></div>
+  <div id="thumbs"></div>
+  <details><summary>调整笔画归属</summary><div id="assign"></div></details>
+  <p id="message" role="status"></p>
+  <div class="row"><button id="save-line" class="primary">保存这一行</button><button id="download">导出采集文件</button></div>
+</div>
+</body></html>

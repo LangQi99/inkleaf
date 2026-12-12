@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>墨页 · 手写笔记</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+<header>
+  <div class="brand"><svg viewBox="0 0 40 40" width="37" height="37" aria-hidden="true"><rect width="40" height="40" rx="11" fill="#1f5647"/><path d="M10 30c10-3 10-20 22-21-4 2-3 16-15 16m-6 3c5 3 12-1 18 1" stroke="#f9f6ea" fill="none" stroke-linecap="round" stroke-width="2.3"/></svg>墨页</div>
+  <span class="divider"></span><span class="subtitle">手写笔记</span>
+  <a href="/capture" class="capture-link" target="_blank" rel="noopener">采集笔迹 <span>↗</span></a>
+  <span class="offline"><i></i>本机运行</span>
+</header>
+<main>
+  <form id="editor">
+    <section>
+      <div class="row"><label for="text">正文</label><div class="samples"><button type="button" id="crystal">晶体对称性</button><button type="button" id="bands">能带分类</button></div></div>
+      <div class="textarea"><textarea id="text" maxlength="2000" spellcheck="false" aria-label="笔记正文" placeholder="写下今天的笔记…"></textarea><small id="count"></small></div>
+    </section>
+    <section class="controls">
+      <div class="row"><span>纸张</span><div class="seg">
+        <label><input type="radio" name="paper" value="lined" checked><span>横线</span></label>
+        <label><input type="radio" name="paper" value="grid"><span>方格</span></label>
+        <label><input type="radio" name="paper" value="plain"><span>白纸</span></label>
+      </div></div>
+      <div class="row"><span>页面</span><div class="seg">
+        <label><input type="radio" name="size" value="note" checked><span>随内容</span></label>
+        <label><input type="radio" name="size" value="a4"><span>A4</span></label>
+      </div></div>
+      <div class="row"><label for="em">字号</label><input type="range" id="em" min="36" max="88" step="1" value="66"><output id="font-value" for="em">66</output></div>
+      <div class="row"><label for="pen">笔宽</label><input type="range" id="pen" min="60" max="135" step="5" value="100"><output id="pen-value" for="pen">1.0</output></div>
+      <div class="row"><span>墨色</span><div class="swatches">
+        <label title="墨黑"><input type="radio" name="ink" value="black" checked aria-label="墨黑"><span></span></label>
+        <label title="靛蓝"><input type="radio" name="ink" value="blue" aria-label="靛蓝"><span></span></label>
+      </div><label class="heading"><input type="checkbox" id="heading" checked>首行高亮</label></div>
+    </section>
+    <div><button type="submit" class="primary" id="submit"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="m4 16 14-14 4 4-14 14-6 2zM15 5l4 4M14 21h7"/></svg><span>生成手写页</span></button>
+    <p id="status" role="status"></p></div>
+  </form>
+  <section class="desk">
+    <div class="toolbar"><div class="left"><strong>预览</strong><span id="pagecount"></span><button id="shuffle" disabled title="换一种写法"><svg viewBox="0 0 24 24" fill="none" width="17" height="17" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6h3c6 0 7 12 14 12h3m-3-3 3 3-3 3M2 18h3c6 0 7-12 14-12h3m-3-3 3 3-3 3"/></svg>重写</button></div>
+    <div id="exports" hidden><a id="json" download="笔画轨迹.json">轨迹</a><a id="png" download="墨页.png">PNG</a><a class="pdf" id="pdf" download="墨页.pdf"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 2v14m-6-6 6 6 6-6M3 16v5h18v-5"/></svg>PDF</a></div>
+    </div>
+    <div id="workspace" aria-live="polite"><div class="paper" id="paper"><img id="page" alt="笔迹预览" hidden></div></div>
+    <div id="pager" hidden><button id="prev" aria-label="上一页">‹</button><span id="which"></span><button id="next" aria-label="下一页">›</button></div>
+  </section>
+</main>
+</body>
+</html>
