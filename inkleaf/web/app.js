@@ -84,6 +84,44 @@ $("shuffle").onclick=()=>{seed=crypto.getRandomValues(new Uint32Array(1))[0];wri
 for (const key of ["bands","crystal"]) {
   $(key).onclick=()=>{text.value=samples[key];dirty()};
 }
+const importInput=$("file");
+function fileData(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).replace(/^data:[^,]*,/,""));
+    reader.onerror=()=>reject(reader.error||new Error("读取文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+if(importInput){
+  $("import-button").onclick=()=>importInput.click();
+  importInput.onchange=async()=>{
+    const file=importInput.files[0];
+    importInput.value="";
+    if(!file)return;
+    if(file.size>20*1024*1024){
+      statusLine.className="error";statusLine.textContent="文件超过 20 MB。";return;
+    }
+    statusLine.className="";statusLine.textContent="正在读取 "+file.name+"…";
+    try{
+      const data=await fileData(file);
+      const res=await fetch("/import",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name:file.name,data})});
+      const reply=await res.json();
+      if(!res.ok)throw new Error(reply.error);
+      let value=reply.text, truncated=false;
+      if(Array.from(value).length>2000){value=Array.from(value).slice(0,2000).join("");truncated=true}
+      if(value.split("\n").length>240){value=value.split("\n").slice(0,240).join("\n");truncated=true}
+      text.value=value;dirty();
+      statusLine.className=truncated?"error":"";
+      statusLine.textContent=truncated
+        ?"已导入，超出 2000 字或 240 行的部分未放入编辑器；长文请用命令行。"
+        :"已导入 "+file.name+"。";
+    }catch(err){
+      statusLine.className="error";statusLine.textContent=err.message;
+    }
+  };
+}
 fetch("/samples").then(r=>r.json()).then(data=>{
   samples=data;text.value=notebook?samples.bands:samples.crystal;refresh();write(true);
 }).catch(()=>{statusLine.textContent="示例加载失败，请检查本机服务。"});

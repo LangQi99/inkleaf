@@ -9,6 +9,7 @@ from typing import ClassVar
 
 from .assets import ROOT
 from .generator import Generator
+from .ingest import MAX_BYTES, extract
 from .layout import Settings
 from .pipeline import compose
 
@@ -28,7 +29,10 @@ def encode(buf):
 
 
 class Handler(BaseHTTPRequestHandler):
-    request_limits: ClassVar[dict[str, int]] = {"/write": 64000}
+    request_limits: ClassVar[dict[str, int]] = {
+        "/write": 64000,
+        "/import": 28_000_000,
+    }
     render_document = staticmethod(compose)
 
     def respond(self, status, ctype, body):
@@ -82,6 +86,17 @@ class Handler(BaseHTTPRequestHandler):
             raise
 
     def submit(self, req):
+        if self.path == "/import":
+            name, encoded = req.get("name"), req.get("data")
+            if not isinstance(name, str) or not isinstance(encoded, str):
+                raise ValueError("无效的文件请求")
+            try:
+                data = base64.b64decode(encoded, validate=True)
+            except ValueError as exc:
+                raise ValueError("文件内容损坏") from exc
+            if len(data) > MAX_BYTES:
+                raise ValueError(f"文件超过 {MAX_BYTES // 1024 // 1024} MB")
+            return {"text": extract(name, data)}
         text = req["text"]
         if not isinstance(text, str) or len(text) > 2000 or text.count("\n") > 240:
             raise ValueError("编辑器一次支持 2000 字、240 个换行，可用命令行处理更长的文章。")

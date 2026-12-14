@@ -5,6 +5,7 @@ import webbrowser
 from pathlib import Path
 
 from inkleaf.assets import ROOT
+from inkleaf.ingest import read_document
 from inkleaf.layout import Settings
 from inkleaf.pipeline import save
 
@@ -21,7 +22,7 @@ def main():
     write = commands.add_parser("write", help="生成笔记")
     group = write.add_mutually_exclusive_group(required=True)
     group.add_argument("--text")
-    group.add_argument("--file", type=Path)
+    group.add_argument("--file", type=Path, help="txt、md、docx、pdf 或图片")
     write.add_argument("--out", type=Path, default=ROOT / "output" / "notebook")
     write.add_argument("--seed", type=int, default=42)
     write.add_argument("--em", type=int, default=43)
@@ -53,7 +54,7 @@ def main():
         else:
             from .writer import Notebook, compose
 
-            text = args.file.read_text(encoding="utf-8-sig") if args.file else args.text
+            text = read_document(args.file) if args.file else args.text
             result = compose(Notebook(), text, Settings(em=args.em, seed=args.seed))
             save(args.out, result)
             print(f"已保存至 {args.out.resolve()}，汉字来源", result[2]["hanzi"])
