@@ -3,7 +3,7 @@
 import hashlib
 import json
 import random
-from collections import defaultdict
+from collections import OrderedDict, defaultdict
 from dataclasses import dataclass
 
 import numpy as np
@@ -16,6 +16,10 @@ from .samples import extract, traces
 from .sdt import Backbone
 from .symbols import ALIASES, symbol
 from .train import MODELS
+
+VARIANTS = 2  # distinct neural shapes per character; repeats reuse them with fresh jitter
+CACHE_LIMIT = 2048  # raw neural variants kept in memory across requests
+RETRIES = 2  # extra neural drafts tried for a character that looks off
 
 
 def stable_seed(seed, index, attempt=0):
@@ -62,6 +66,7 @@ class Generator:
         self.intensity = intensity
         for layer in (self.adapter.writer, self.adapter.glyph, self.adapter.decoder):
             layer.up.weight.mul_(intensity)
+        self.variants = OrderedDict()
 
     @torch.no_grad()
     def _neural(self, jobs):
@@ -76,7 +81,7 @@ class Generator:
 
     def generate(self, text, seed, *, force_sdt=False, roughness=5):
         result = {}
-        candidates = []
+        groups = defaultdict(list)
         for index, ch in enumerate(text):
             if ch.isspace():
                 continue
@@ -84,47 +89,104 @@ class Generator:
             key = ALIASES.get(ch, ch)
             if key in self.traced and not (force_sdt and ch in self.backbone.printed):
                 paths = random.Random(salt).choice(self.traced[key])
-                source = "trace"
+                result[index] = Glyph(
+                    index, ch, salt, vary(paths, salt, "trace", roughness), "trace"
+                )
             elif ch in self.backbone.printed:
-                candidates.append((index, ch, salt))
-                continue
+                groups[ch].append((index, salt))
             elif ch in self.structures:
                 paths = structure(self.structures[ch])
-                source = "structure"
+                result[index] = Glyph(
+                    index, ch, salt, vary(paths, salt, "structure", roughness), "structure"
+                )
             else:
                 paths = symbol(ch)
-                source = "symbol"
-            result[index] = Glyph(index, ch, salt, vary(paths, salt, source, roughness), source)
-        log, retry = [], []
-        for draft in self._neural(candidates):
-            result[draft.index] = draft
-            if draft.issues or draft.score > 0.167:
-                retry.extend(
-                    (draft.index, draft.char, stable_seed(draft.seed, draft.index, j + 1))
-                    for j in range(4)
+                result[index] = Glyph(
+                    index, ch, salt, vary(paths, salt, "symbol", roughness), "symbol"
                 )
-                log.append(
-                    {
-                        "id": draft.index,
-                        "char": draft.char,
-                        "stage": "local",
-                        "before": round(draft.score, 4),
-                        "issues": list(draft.issues),
-                    }
+
+        plans = {}
+        jobs, job_keys = [], []
+        for ch, occurrences in groups.items():
+            entries = []
+            for slot in range(min(len(occurrences), VARIANTS)):
+                vsalt = stable_seed(seed, f"{slot}/{ch}")
+                cache_key = (ch, vsalt, force_sdt)
+                entries.append(cache_key)
+                if cache_key not in self.variants:
+                    jobs.append((slot, ch, vsalt))
+                    job_keys.append(cache_key)
+            plans[ch] = entries
+
+        if jobs:
+            drafts = dict(zip(job_keys, self._neural(jobs), strict=True))
+            flagged = {
+                key: (round(d.score, 4), list(d.issues))
+                for key, d in drafts.items()
+                if d.issues or d.score > 0.167
+            }
+            retry, retry_keys = [], []
+            for cache_key, draft in drafts.items():
+                if cache_key in flagged:
+                    retry.extend(
+                        (draft.index, draft.char, stable_seed(draft.seed, draft.index, j + 1))
+                        for j in range(RETRIES)
+                    )
+                    retry_keys.extend([cache_key] * RETRIES)
+            for cache_key, candidate in zip(retry_keys, self._neural(retry), strict=True):
+                original = drafts[cache_key]
+                if candidate.score + 0.04 * len(candidate.issues) < original.score + 0.04 * len(
+                    original.issues
+                ):
+                    drafts[cache_key] = candidate
+            for cache_key, draft in drafts.items():
+                ch = draft.char
+                if not draft.paths or (not force_sdt and (draft.score > 0.174 or draft.issues)):
+                    draft.paths = guided(structure(self.structures[ch]), draft.paths)
+                    source = "guided"
+                else:
+                    source = draft.source
+                self.variants[cache_key] = {
+                    "paths": draft.paths,
+                    "source": source,
+                    "score": draft.score,
+                    "issues": tuple(draft.issues),
+                    "flagged": flagged.get(cache_key),
+                }
+                self.variants.move_to_end(cache_key)
+            while len(self.variants) > CACHE_LIMIT:
+                self.variants.popitem(last=False)
+
+        log = []
+        for ch, occurrences in groups.items():
+            entries = plans[ch]
+            variants = [self.variants[cache_key] for cache_key in entries]
+            for cache_key in entries:
+                self.variants.move_to_end(cache_key)
+            for n, (index, salt) in enumerate(occurrences):
+                variant = variants[n] if n < len(variants) else random.Random(salt).choice(variants)
+                result[index] = Glyph(
+                    index,
+                    ch,
+                    salt,
+                    vary(variant["paths"], salt, variant["source"], roughness),
+                    variant["source"],
+                    variant["score"],
+                    variant["issues"],
                 )
-        for candidate in self._neural(retry):
-            original = result[candidate.index]
-            if candidate.score + 0.04 * len(candidate.issues) < original.score + 0.04 * len(
-                original.issues
-            ):
-                result[candidate.index] = candidate
-        for index, ch, _ in candidates:
-            g = result[index]
-            if not g.paths or (not force_sdt and (g.score > 0.174 or g.issues)):
-                g.paths = guided(structure(self.structures[ch]), g.paths)
-                g.source = "guided"
-            g.paths = vary(g.paths, g.seed, g.source, roughness)
-        for entry in log:
-            g = result[entry["id"]]
-            entry.update(selected=round(g.score, 4), source=g.source)
+            for slot, cache_key in enumerate(entries):
+                variant = variants[slot]
+                if variant["flagged"]:
+                    before, issues = variant["flagged"]
+                    log.append(
+                        {
+                            "id": occurrences[slot][0],
+                            "char": ch,
+                            "stage": "local",
+                            "before": before,
+                            "issues": issues,
+                            "selected": round(variant["score"], 4),
+                            "source": variant["source"],
+                        }
+                    )
         return dict(sorted(result.items())), log
