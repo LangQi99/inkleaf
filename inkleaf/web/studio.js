@@ -108,6 +108,7 @@ function wait(s) {
   $("busy").hidden = !s;
   $("busy").lastElementChild.textContent = s || "";
   for (const id of [
+    "llmSettings",
     "fromText",
     "arrange",
     "submit",
@@ -483,15 +484,18 @@ all(".chips button").forEach(
 $("arrange").onclick = async () => {
   if (working) return;
   const start = Date.now();
-  wait("正在本机整理…");
-  message("原材料会保留在 AI 整理页");
+  const llm = modelSettings.current();
+  if (!llm) return;
+  wait("正在整理…");
+  message("正在使用 " + llm.model);
   const t = setInterval(() => {
     $("busy").lastElementChild.textContent =
-      "本机整理中 · " + Math.floor((Date.now() - start) / 1000) + " 秒";
+      "整理中 · " + Math.floor((Date.now() - start) / 1000) + " 秒";
   }, 1000);
   let note;
   try {
     note = await request("arrange", {
+      llm,
       source: $("source").value,
       instruction: $("instruction").value,
       pages: +$("goal").value,
@@ -829,7 +833,7 @@ $("guide").onclick = () =>
         "在行首用 # 和 ## 加空格写标题，用 > 写旁注。单独一行 --- 可以分页。",
         "公式用一对 $ 包起来，例如 $E=mc^2$。点正文中的表格，再按表格图标可编辑单元格。",
         "选预览上方的工具，在纸上拖动绘制。选中批注后可移动或删除，箭头两端能单独调整。",
-        "点「文件」保存可再次编辑的草稿。AI 原材料只放在当前标签页，页面关闭后不会自动保存。",
+        "点「文件」保存草稿。草稿不包含密钥或 AI 原材料。只有点「整理成笔记」才会把材料文字和整理要求发送到所选接口。",
       ])
         body.append(element("p", t));
       return () => {};
@@ -1293,7 +1297,7 @@ for (const [id, f] of [
     put(obj, { ...p, x2: p.x + obj.w * f, y2: p.y + obj.h * f }, chosen);
   };
 document.addEventListener("keydown", (e) => {
-  if ($("dialog").open) return;
+  if ($("dialog").open || $("llmDialog").open) return;
   if (e.key === "Escape") {
     closeMenus();
     palette.hidden = true;
@@ -1318,8 +1322,11 @@ document.addEventListener("keydown", (e) => {
     $("remove").click();
 });
 if (window.BroadcastChannel) new BroadcastChannel("inkleaf-notebook").onmessage = () => render();
-request("notebook")
-  .then((info) => ($("model").textContent = info.model))
-  .catch(() => message("请检查本机服务", true));
 refresh();
-example("example");
+Promise.all([modelSettings.init(request), example("example")]).then(() => {
+  if (location.hash === "#models") {
+    mode(false);
+    modelSettings.open();
+    history.replaceState(null, "", location.pathname);
+  }
+});

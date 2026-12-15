@@ -12,6 +12,7 @@ from PIL import Image
 from inkleaf.layout import HEIGHT, WIDTH, Settings
 from inkleaf.notebook import arrange
 from inkleaf.notebook.document import Document, parse
+from inkleaf.notebook.llm import Client
 
 
 @pytest.fixture
@@ -106,51 +107,33 @@ def test_invalid_edits_report_actionable_errors(notebook):
 
 @pytest.mark.parametrize("content", ["# A\n==B==", json.dumps({"notes": "# A\n==B=="})])
 def test_arrange_formats_both_replies(monkeypatch, content):
-    calls = []
+    client = Client("https://api.example.invalid/v1", "chat", "model-a", "")
 
-    def local(path, data=None, timeout=0):
-        calls.append(path)
-        if path == "/api/tags":
-            return {"models": [{"name": "test:9b"}]}
-        if path == "/api/show":
-            return {}
-        assert path == "/api/chat" and data["model"] == "test:9b"
-        request = json.loads(data["messages"][-1]["content"])
+    def complete(self, system, prompt, budget):
+        request = json.loads(prompt)
         assert request["学习材料"] == "C" and "1 页" in request["篇幅"]
-        return {"message": {"content": content}}
+        return content
 
-    monkeypatch.setattr(arrange, "MODEL", "test:9b")
-    monkeypatch.setattr(arrange, "_request", local)
-    assert arrange.arrange("C", "蓝色荧光", 1) == {"text": "# A\n[[B]]", "model": "test:9b"}
-    assert calls == ["/api/tags", "/api/show", "/api/chat"]
-
-
-def test_remote_model_refused_before_passing_notes(monkeypatch):
-    monkeypatch.setattr(arrange, "MODEL", "test:9b")
-    monkeypatch.setattr(arrange, "_installed", lambda: {"test:9b"})
-
-    def remote(path, data, timeout):
-        assert path == "/api/show" and data == {"model": "test:9b"}
-        return {"remote_host": "example.invalid"}
-
-    monkeypatch.setattr(arrange, "_request", remote)
-    with pytest.raises(ValueError, match="本机运行"):
-        arrange.arrange("A", "")
+    monkeypatch.setattr(Client, "complete", complete)
+    assert arrange.arrange("C", "蓝色荧光", 1, client=client) == {
+        "text": "# A\n[[B]]",
+        "model": "model-a",
+    }
 
 
 def test_long_material_uses_last_chunk(monkeypatch):
     sections = []
 
-    def ask(system, request, budget):
+    def ask(client, system, request, budget):
         if "摘录" in request:
             sections.append(request["摘录"])
             return request["摘录"][-1]
         return request["学习材料"]
 
-    monkeypatch.setattr(arrange, "ensure_model", lambda: None)
+    client = Client("https://api.example.invalid/v1", "chat", "model-b", "")
     monkeypatch.setattr(arrange, "ask", ask)
     source = "X" * 10000 + "Z"
-    assert arrange.arrange(source, "")["text"].endswith("Z")
+    assert arrange.arrange(source, "", client=client)["text"].endswith("Z")
     assert "".join(sections) == source
 
 
@@ -158,7 +141,20 @@ def test_local_editor_routes(tmp_path, monkeypatch):
     pytest.importorskip("skimage")
     from inkleaf.notebook.editor import make_server
 
-    monkeypatch.setattr(arrange, "arrange", lambda source, instruction, pages: {"text": "# A\nB"})
+    monkeypatch.setenv("OPENAI_API_KEY", "test-env-secret")
+    public = {
+        "model": "test",
+        "protocol": "chat",
+        "base_url": "https://example.invalid/v1",
+        "api_key": "test-ui-secret",
+    }
+
+    def respond(self, system, prompt, budget, *, timeout=10):
+        assert self.key == "test-ui-secret"
+        return "OK" if prompt == "OK" else "# A\nB"
+
+    monkeypatch.setattr(Client, "complete", respond)
+    monkeypatch.setattr(Client, "models", lambda self: ["test"])
     with make_server(0, tmp_path) as app:
         port = app.server_port
         thread = threading.Thread(target=app.serve_forever, daemon=True)
@@ -182,7 +178,17 @@ def test_local_editor_routes(tmp_path, monkeypatch):
 
         try:
             assert post("/arrange", {}, "https://example.invalid")[0] == 403
-            status, draft = post("/arrange", {"source": "C"})
+            conn = HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/notebook")
+            info = json.loads(conn.getresponse().read())
+            conn.close()
+            assert info["has_openai_key"] is True and "test-env-secret" not in json.dumps(info)
+            assert post("/arrange", {"source": "C"})[0] == 400
+            for path in ("/llm/models", "/llm/test"):
+                assert post(path, {"llm": public}, "https://example.invalid")[0] == 403
+                code, result = post(path, {"llm": public})
+                assert code == 200 and "secret" not in json.dumps(result)
+            status, draft = post("/arrange", {"source": "C", "llm": public})
             assert status == 200
             status, output = post("/studio", {"text": draft["text"] + "D", "options": {}})
             assert status == 200 and output["meta"]["text"] == "# A\nBD"

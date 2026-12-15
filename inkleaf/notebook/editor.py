@@ -14,7 +14,7 @@ from inkleaf.capture import decode_capture
 from inkleaf.layout import Settings
 from inkleaf.server import ASSETS, WEB, Handler, encode
 
-from . import LOCAL, arrange
+from . import LOCAL, arrange, llm
 from .writer import Notebook, compose
 
 
@@ -24,14 +24,17 @@ class Editor(Handler):
         "/add": 4_000_000,
         "/studio": 22_000_000,
         "/arrange": 3_000_000,
+        "/llm/test": 24_000,
+        "/llm/models": 24_000,
     }
     render_document = staticmethod(compose)
 
     def do_GET(self):
-        if self.path in ("/", "/studio.css", "/studio.js"):
+        if self.path in ("/", "/studio.css", "/studio.js", "/llm.js"):
             name, kind = {
                 "/": ("studio.html", "text/html"),
                 "/studio.css": ("studio.css", "text/css"),
+                "/llm.js": ("llm.js", "text/javascript"),
                 "/studio.js": ("studio.js", "text/javascript"),
             }[self.path]
             return self.respond(200, kind + "; charset=utf-8", (WEB / name).read_bytes())
@@ -51,7 +54,7 @@ class Editor(Handler):
                 200,
                 {
                     "app": "inkleaf-notebook",
-                    "model": arrange.MODEL,
+                    "has_openai_key": llm.has_system_key(),
                     "letters": len(self.server.engine.pool),
                     "notation": len(self.server.engine.notation.pool),
                 },
@@ -61,9 +64,17 @@ class Editor(Handler):
     def submit(self, req):
         if not isinstance(req, dict):
             raise TypeError("无效的请求")
-        if self.path == "/arrange":
+        if self.path in ("/arrange", "/llm/models", "/llm/test"):
+            client = llm.Client.from_form(req.get("llm"), listing=self.path == "/llm/models")
+            if self.path == "/llm/models":
+                return {"models": client.models()}
+            if self.path == "/llm/test":
+                return client.test()
             return arrange.arrange(
-                req.get("source", ""), req.get("instruction", ""), req.get("pages", 0)
+                req.get("source", ""),
+                req.get("instruction", ""),
+                req.get("pages", 0),
+                client=client,
             )
         if self.path == "/studio":
             text = req["text"]

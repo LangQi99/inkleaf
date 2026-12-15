@@ -6,6 +6,7 @@
     <title>墨页 · 手写笔记</title>
     <link rel="icon" href="data:," />
     <link rel="stylesheet" href="/studio.css" />
+    <script src="/llm.js" defer></script>
     <script src="/studio.js" defer></script>
   </head>
   <body data-notebook>
@@ -23,7 +24,7 @@
         >墨页
       </div>
       <span class="label">手写笔记</span>
-      <span id="local"><i></i>本机运行</span>
+      <span id="local"><i></i>本机排版</span>
       <a href="/capture" target="_blank" rel="noopener" id="capture">补写笔迹 ↗</a>
       <div class="menu">
         <button data-menu="files" class="soft" data-icon="file">文件</button>
@@ -166,8 +167,14 @@
               <option value="6">约 6 页</option>
             </select>
           </div>
-          <div class="helper"><span id="model"></span> · 在本机整理，生成后可继续编辑</div>
-          <button id="arrange" class="primary action" data-icon="spark">整理成笔记</button>
+          <button id="llmSettings" type="button" aria-haspopup="dialog">
+            <span id="model">选择模型</span>
+            <span data-icon="sliders">模型设置</span>
+          </button>
+          <div id="llmNotice" class="helper"></div>
+          <button id="arrange" class="primary action" data-icon="spark">
+            <span id="arrangeLabel">整理成笔记</span>
+          </button>
         </section>
         <div id="status" role="status"></div>
       </aside>
@@ -233,6 +240,81 @@
       <button data-style="green" title="松绿">字</button
       ><button data-style="clear" title="清除标注" data-icon="eraser"></button>
     </div>
+    <dialog id="llmDialog" aria-labelledby="llmTitle">
+      <form id="llmForm" method="dialog" autocomplete="off">
+        <div class="row">
+          <h2 id="llmTitle">模型设置</h2>
+          <button type="button" id="llmClose" title="关闭模型设置" data-icon="close"></button>
+        </div>
+        <div class="llmPair">
+          <label
+            >服务商
+            <select id="llmProvider">
+              <option value="openai">OpenAI</option>
+              <option value="custom">自定义接口</option>
+            </select>
+          </label>
+          <label
+            >请求协议
+            <select id="llmProtocol">
+              <option value="responses">Responses</option>
+              <option value="chat">Chat Completions</option>
+            </select>
+          </label>
+        </div>
+        <label for="llmUrl">接口地址 <small>Base URL</small></label>
+        <input
+          type="url"
+          id="llmUrl"
+          maxlength="1024"
+          placeholder="https://example.com/v1"
+          spellcheck="false"
+          autocapitalize="none"
+          required
+        />
+        <div class="llmKeyRow">
+          <label for="llmKey">API Key</label>
+          <button id="llmForget" class="minor" type="button" hidden>清除密钥</button>
+          <label id="llmSystemRow" hidden
+            ><input type="checkbox" id="llmSystem" />使用本机已有的 OpenAI 密钥</label
+          >
+        </div>
+        <div class="llmKeyBox">
+          <input
+            type="password"
+            id="llmKey"
+            spellcheck="false"
+            autocapitalize="none"
+            autocomplete="off"
+            maxlength="8192"
+          />
+          <button type="button" class="minor" id="llmReveal">显示</button>
+        </div>
+        <label for="llmModel">模型名</label>
+        <div class="llmInputRow">
+          <input
+            type="text"
+            id="llmModel"
+            placeholder="填写模型 ID 或读取列表"
+            spellcheck="false"
+            maxlength="180"
+            autocapitalize="none"
+            required
+          />
+          <button type="button" class="soft" id="llmList">读取模型</button>
+        </div>
+        <select id="llmChoices" aria-label="选择已读取的模型" hidden></select>
+        <div class="helper" id="llmPrivacy">
+          填写的密钥只在当前标签页保留。测试会发送一条简短请求，可能产生少量费用。
+        </div>
+        <div id="llmFeedback" role="status" aria-live="polite"></div>
+        <div class="end">
+          <button type="button" id="llmTest" class="soft">测试连接</button>
+          <button type="button" id="llmCancel">取消</button>
+          <button type="submit" id="llmSave" class="primary">保存设置</button>
+        </div>
+      </form>
+    </dialog>
     <dialog id="dialog">
       <form method="dialog" id="modal">
         <div class="row">

@@ -963,3 +963,147 @@ dialog .end {
     min-height: 245px;
   }
 }
+
+/* Model selection shares the existing dialog and button styling. */
+#llmSettings {
+  justify-content: space-between;
+  width: 100%;
+  padding: 11px 13px;
+  margin-top: 5px;
+  background: #f1f5ef;
+  border: 1px solid var(--line);
+  color: var(--accent);
+}
+#llmSettings:hover {
+  background: var(--hover);
+}
+#llmSettings span:last-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+#model {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 560;
+}
+#llmNotice,
+#llmFeedback {
+  overflow-wrap: anywhere;
+}
+#llmForm > label,
+.llmPair label,
+.llmKeyRow > label:first-child {
+  display: block;
+  margin: 15px 0 7px;
+  font-size: 13px;
+  font-weight: 550;
+}
+#llmForm small {
+  color: var(--fade);
+  font-size: 12px;
+  font-weight: 400;
+}
+#llmClose {
+  width: 30px;
+  height: 30px;
+}
+#llmForm input:not([type="checkbox"]),
+#llmForm select {
+  width: 100%;
+  font-size: 14px;
+  height: 42px;
+}
+#llmForm input:read-only:not([type="checkbox"]) {
+  background: #f5f6f2;
+  color: #65756b;
+}
+#llmForm input:focus {
+  border-color: var(--accent);
+}
+.llmPair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 12px;
+}
+.llmPair label {
+  margin: 0;
+}
+.llmPair select {
+  margin-top: 7px;
+}
+.llmKeyRow,
+.llmInputRow,
+#llmSystemRow {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.llmKeyRow {
+  justify-content: space-between;
+}
+#llmSystemRow {
+  margin: 9px 0 0;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--accent);
+}
+#llmSystem {
+  margin: 0;
+  accent-color: var(--accent);
+}
+.llmKeyBox {
+  position: relative;
+}
+#llmKey {
+  padding-right: 52px;
+}
+#llmReveal {
+  position: absolute;
+  right: 10px;
+  top: 7px;
+}
+#llmList {
+  height: 42px;
+}
+#llmChoices {
+  margin-top: 8px;
+}
+#llmPrivacy {
+  margin-top: 12px;
+  margin-bottom: 0;
+}
+#llmFeedback {
+  font-size: 13px;
+  color: var(--accent);
+  line-height: 1.5;
+}
+#llmFeedback:not(:empty) {
+  padding-top: 12px;
+}
+#llmFeedback.error {
+  color: #ac3e2f;
+}
+#llmTest {
+  margin-right: auto;
+}
+#llmForm .end {
+  gap: 16px;
+}
+@media (max-width: 440px) {
+  #llmDialog {
+    padding: 18px;
+  }
+  #llmForm select {
+    padding-inline: 7px;
+  }
+  #llmForm .end {
+    gap: 11px;
+  }
+}
+
+#llmForget {
+  margin: 9px 0 0 auto;
+  font-size: 12px;
+}
