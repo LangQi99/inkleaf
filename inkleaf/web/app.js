@@ -95,6 +95,39 @@ $("shuffle").onclick=()=>{seed=crypto.getRandomValues(new Uint32Array(1))[0];wri
 for (const key of ["bands","crystal"]) {
   $(key).onclick=()=>{text.value=samples[key];dirty()};
 }
+const importInput=$("file");
+function fileData(file){
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader();
+    reader.onload=()=>resolve(String(reader.result).replace(/^data:[^,]*,/,""));
+    reader.onerror=()=>reject(reader.error||new Error("读取文件失败"));
+    reader.readAsDataURL(file);
+  });
+}
+if(importInput){
+  $("import-button").onclick=()=>importInput.click();
+  importInput.onchange=async()=>{
+    const file=importInput.files[0], original=text.value;
+    importInput.value="";
+    if(!file)return;
+    if(file.size>20*1024*1024){
+      statusLine.className="error";statusLine.textContent="文件超过 20 MB。";return;
+    }
+    statusLine.className="";statusLine.textContent="正在读取 "+file.name+"…";
+    try{
+      const data=await fileData(file);
+      const res=await fetch("/import",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({name:file.name,data})});
+      const reply=await res.json();
+      if(!res.ok)throw new Error(reply.error);
+      if(text.value!==original && !window.confirm("读取期间正文已改动。用导入内容替换当前正文？"))return;
+      text.value=reply.text;dirty();
+      statusLine.textContent="已完整导入 "+file.name+ (Array.from(reply.text).length>2000?"，请分段生成。":"。");
+    }catch(err){
+      statusLine.className="error";statusLine.textContent=err.message;
+    }
+  };
+}
 fetch("/samples").then(r=>r.json()).then(data=>{
   samples=data;text.value=notebook?samples.bands:samples.crystal;refresh();write(true);
 }).catch(()=>{statusLine.textContent="示例加载失败，请检查本机服务。"});

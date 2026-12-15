@@ -2,6 +2,7 @@ import argparse
 from pathlib import Path
 
 from .generator import Generator
+from .ingest import read_document
 from .layout import Settings
 from .pipeline import compose, save
 from .train import MODELS
@@ -17,7 +18,7 @@ def main():
     write = commands.add_parser("write", help="生成手写页")
     group = write.add_mutually_exclusive_group(required=True)
     group.add_argument("--text")
-    group.add_argument("--file", type=Path)
+    group.add_argument("--file", type=Path, help="txt、md、docx、pdf 或图片")
     write.add_argument("--out", type=Path, default=Path("output"))
     write.add_argument("--em", type=int, default=56)
     write.add_argument("--seed", type=int, default=42)
@@ -38,11 +39,11 @@ def main():
         run(args.port, args.open, args.model_dir)
         return
     client = Vision() if args.vision else None
-    text = args.file.read_text(encoding="utf-8-sig") if args.file else args.text
     opts = Settings(
         args.seed, args.em, args.paper, args.ink, args.size, not args.no_heading, args.pen
     )
     try:
+        text = read_document(args.file, client) if args.file else args.text
         result = compose(Generator(args.model_dir), text, opts, client)
     except ValueError as exc:
         cli.error(str(exc))
