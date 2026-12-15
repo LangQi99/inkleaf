@@ -22,7 +22,14 @@ def main():
     write.add_argument("--out", type=Path, default=Path("output"))
     write.add_argument("--em", type=int, default=56)
     write.add_argument("--seed", type=int, default=42)
-    write.add_argument("--paper", choices=["lined", "grid", "plain"], default="lined")
+    write.add_argument("--paper", choices=["lined", "grid", "letter", "manuscript", "plain"], default="lined")
+    write.add_argument(
+        "--background", choices=["print", "photo", "ink"], default="print", help="打印版、实拍版或仅笔迹"
+    )
+    write.add_argument("--mistake", type=int, default=0)
+    write.add_argument("--position", type=int, default=10)
+    write.add_argument("--roughness", type=int, default=5)
+    write.add_argument("--dpi", type=int, choices=[200, 300, 600], default=200)
     write.add_argument("--ink", choices=["black", "blue"], default="black")
     write.add_argument("--size", choices=["a4", "note"], default="note")
     write.add_argument("--pen", type=float, default=1.0)
@@ -40,7 +47,15 @@ def main():
         return
     client = Vision() if args.vision else None
     opts = Settings(
-        args.seed, args.em, args.paper, args.ink, args.size, not args.no_heading, args.pen
+        seed=args.seed,
+        em=args.em,
+        paper=args.paper,
+        ink=args.ink,
+        size=args.size,
+        heading=not args.no_heading,
+        pen=args.pen,
+        background=args.background,
+        dpi=args.dpi, mistake=args.mistake, position=args.position, roughness=args.roughness,
     )
     try:
         text = read_document(args.file, client) if args.file else args.text

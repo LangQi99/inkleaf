@@ -11,14 +11,16 @@ from statistics import median
 
 import numpy as np
 import pypdfium2 as pdfium
-from reportlab.lib.colors import HexColor
 from reportlab.pdfgen.canvas import Canvas
 from scipy import ndimage
 
+from inkleaf import paper
 from inkleaf.capture import read_capture
 from inkleaf.generator import Generator, stable_seed
 from inkleaf.layout import HEIGHT, LOW, NO_END, NO_START, WIDTH, break_before, extent
-from inkleaf.render import DPI, add_stroke
+from inkleaf.paper import Rule
+from inkleaf.geometry import vary
+from inkleaf.render import DPI, add_stroke, correction
 
 from . import LOCAL, PROFILE
 from .calibration import correct
@@ -138,10 +140,10 @@ class Notebook:
             last = b
         return n
 
-    def predict(self, omitted, seed):
+    def predict(self, omitted, seed, motion=1, roughness=5):
         if self.fallback is None:
             self.fallback = Generator()
-        glyphs, _ = self.fallback.generate(omitted, seed)
+        glyphs, _ = self.fallback.generate(omitted, seed, roughness=roughness)
         masks = render_masks([g.paths for g in glyphs.values()], draw_prediction)
         result = {}
         for (i, g), mask in zip(glyphs.items(), masks, strict=True):
@@ -162,11 +164,11 @@ class Notebook:
                 size = 0.41
             if ch in "，。：,.;:、":
                 ink = ndimage.maximum_filter(np.pad(ink, 7), size=11)
-            factor = size / max(ink.shape) * rng.uniform(0.984, 1.016)
-            gap = float(np.clip(self.gap * 2 + rng.uniform(-0.85, 0.85), 1.0, 7.0)) / (2 * self.em)
+            factor = size / max(ink.shape) * (1 + motion * rng.uniform(-0.016, 0.016))
+            gap = float(np.clip(self.gap * 2 + motion * rng.uniform(-0.85, 0.85), 1.0, 7.0)) / (2 * self.em)
             if ch in LOW:
                 gap *= 0.45
-            shift = (0.255 if ch in LOW else 0.0) + rng.uniform(-0.024, 0.024)
+            shift = (0.255 if ch in LOW else 0.0) + motion * rng.uniform(-0.024, 0.024)
             result[i] = {
                 "index": i,
                 "char": ch,
@@ -181,12 +183,12 @@ class Notebook:
             }
         return result
 
-    def make(self, text, seed):
+    def make(self, text, seed, motion=1, roughness=5):
         omitted = "".join(
             " " if ch in self.pool or ch in self.derived or ch in self.personal else ch
             for ch in text
         )
-        pred = self.predict(omitted, seed) if omitted.strip() else {}
+        pred = self.predict(omitted, seed, motion, roughness) if omitted.strip() else {}
         last = {}
         out = {}
         first = text.find("\n")
@@ -208,7 +210,7 @@ class Notebook:
                 active = 0
                 continue
             if ch in self.personal:
-                v = rng.choice(self.personal[ch])
+                v = vary(rng.choice(self.personal[ch]), stable_seed(seed, i), "trace", roughness)
                 wh = np.ptp(np.concatenate(v)[:, :2], axis=0)
                 out[i] = {
                     "index": i,
@@ -246,11 +248,11 @@ class Notebook:
                 active = self.run_length(s, text[i : i + 5]) - 1
             sid = s["i"]
             last[ch] = sid
-            scale = (1 / self.em) * rng.uniform(0.984, 1.016)
+            scale = (1 / self.em) * (1 + motion * rng.uniform(-0.016, 0.016))
             if s.get("blue"):
                 scale *= 1.21 if s["ch"] == "未" else 1.11
-            gap = self.gap + rng.uniform(-0.5, 0.6)
-            dy = s.get("dy", 0) / self.em + rng.uniform(-0.018, 0.018)
+            gap = self.gap + motion * rng.uniform(-0.5, 0.6)
+            dy = s.get("dy", 0) / self.em + motion * rng.uniform(-0.018, 0.018)
             prev = out.get(i - 1)
             if (
                 prev
@@ -288,7 +290,7 @@ class Notebook:
         text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").expandtabs(4)
         if not text.strip():
             raise ValueError("先写一段文字吧")
-        glyphs = self.make(text, opts.seed)
+        glyphs = self.make(text, opts.seed, (opts.position / 10) ** 0.5, opts.roughness)
         em = opts.em
         pages = [[]]
         top = 78
@@ -317,6 +319,7 @@ class Notebook:
                     else:
                         gap = 0 if start else min(4, (i - offset) * 0.45)
                     x += gap * em
+                    item["shift"] += random.Random(stable_seed(opts.seed, i)).uniform(-0.16, 0.16) * opts.position / 100
                     item.update(x=x, y=baseline + (item["shift"] - 0.5 * item["height"]) * em)
                     x += item["width"] * em
                     current.append(item)
@@ -331,6 +334,23 @@ class Notebook:
         heights = [HEIGHT] * len(pages)
         if opts.size == "note":
             heights[-1] = min(HEIGHT, int(pages[-1][-1][0] + em * 1.02 + top))
+        if opts.paper == "manuscript":
+            pages = []
+            for n, row, chars in paper.manuscript_rows(text):
+                while len(pages) <= n:
+                    pages.append([])
+                items = []
+                for col, idx in chars:
+                    item = glyphs[idx].copy()
+                    x, y, factor = paper.cell_fit(WIDTH, row, col, em * item["width"], em * item["height"], opts, idx)
+                    item.update(x=x, y=y)
+                    for key in ("width", "height", "scale"):
+                        item[key] *= factor
+                    items.append(item)
+                if items:
+                    _, top, side = paper.cell(WIDTH, row, 0)
+                    pages[n].append((top + side / 2, opts.heading and items[0]["index"] < text.find("\n"), items))
+            heights = [HEIGHT] * len(pages)
         pdfbuf = io.BytesIO()
         pdf = Canvas(pdfbuf, invariant=1, pageCompression=1)
         pdf.setTitle("墨页 · 笔记试写")
@@ -339,74 +359,67 @@ class Notebook:
         forms = set()
         for n, lines in enumerate(pages):
             h = heights[n]
-            pdf.setPageSize((WIDTH * 72 / DPI, h * 72 / DPI))
-            pdf.translate(0, h * 72 / DPI)
-            pdf.scale(72 / DPI, -72 / DPI)
-            pdf.setLineCap(1)
-            if opts.paper == "lined":
-                pdf.setStrokeColorRGB(0.78, 0.785, 0.80)
-                pdf.setLineWidth(1.52)
-                rules = [line[0] + em * 0.41 for line in lines]
-                if opts.size == "a4":
-                    while rules[-1] + 2 * em < h - 47:
-                        rules.append(rules[-1] + em * 1.94)
-                for y in rules:
-                    pdf.line(36, y, WIDTH - 38, y)
-            if opts.paper == "grid":
-                pdf.setStrokeColor(HexColor("#DAE6E4"))
-                pdf.setLineWidth(1)
-                for x in np.arange(37, WIDTH - 37, em * 0.73):
-                    pdf.line(x, 30, x, h - 30)
-                for y in np.arange(30, h - 30, em * 0.73):
-                    pdf.line(37, y, WIDTH - 37, y)
-            for y, heading, row in lines:
-                if heading:
-                    pdf.setLineWidth(0.63 * em)
-                    pdf.setStrokeColorRGB(0.98, 0.825, 0.872)
-                    pdf.line(
-                        row[0]["x"] - 4,
-                        y + 0.075 * em,
-                        row[-1]["x"] + row[-1]["width"] * em + 5,
-                        y + 0.049 * em,
-                    )
-                for item in row:
-                    x, ty = item["x"], item["y"]
-                    assert (
-                        0 <= x
-                        and x + item["width"] * em < WIDTH
-                        and 0 <= ty
-                        and ty + item["height"] * em < h
-                    )
-                    pdf.saveState()
-                    pdf.translate(x, ty)
-                    pdf.scale(item["scale"] * em, item["scale"] * em)
-                    if "paths" in item:
-                        key = "sample" + str(item["reference"] + 1)
-                        if key not in forms:
-                            pdf.beginForm(key, -1, -1, 40, 40)
-                            pdf.setFillColorRGB(*ink)
-                            paint(pdf, item["paths"])
-                            pdf.endForm()
-                            forms.add(key)
-                        pdf.doForm(key)
-                    elif "ink_strokes" in item:
-                        pdf.setFillColorRGB(*ink)
-                        pdf.translate(0.037, 0.037)
-                        for stroke in item["ink_strokes"]:
-                            add_stroke(pdf, stroke, 0.075)
-                    else:
-                        outline(pdf, item["shapes"], ink)
-                    pdf.restoreState()
-                    manifest.append(
-                        dict(
-                            page=n + 1,
-                            **{
-                                k: v
-                                for k, v in item.items()
-                                if k not in ("paths", "shapes", "ink_strokes")
-                            },
+            rules = [
+                Rule(
+                    y=baseline + em * 0.41,
+                    left=row[0]["x"],
+                    right=row[-1]["x"] + row[-1]["width"] * em,
+                    highlight=bool(heading),
+                    baseline=baseline,
+                )
+                for baseline, heading, row in lines
+            ]
+            with paper.page(pdf, WIDTH, h, rules, opts, n):
+                for _baseline, _heading, row in lines:
+                    for item in row:
+                        x, ty = item["x"], item["y"]
+                        assert (
+                            0 <= x
+                            and x + item["width"] * em < WIDTH
+                            and 0 <= ty
+                            and ty + item["height"] * em < h
                         )
-                    )
+                        pdf.saveState()
+                        pdf.translate(x, ty)
+                        pdf.scale(item["scale"] * em, item["scale"] * em)
+                        if "paths" in item:
+                            key = "sample" + str(item["reference"] + 1)
+                            paths = item["paths"]
+                            if opts.roughness:
+                                key += "_" + str(item["index"])
+                                rng = random.Random(stable_seed(opts.seed, item["index"]))
+                                phase = rng.uniform(-3, 3)
+                                amp = (opts.roughness / 100) ** 0.5 * 0.55
+                                paths = [[odd, [[kind, *[v + amp * np.sin(phase + cmd[1 + (j ^ 1)] * 0.4)
+                                                        for j, v in enumerate(cmd[1:])]]
+                                                for cmd in cmds for kind in [cmd[0]]]] for odd, cmds in paths]
+                            if key not in forms:
+                                pdf.beginForm(key, -1, -1, 40, 40)
+                                pdf.setFillColorRGB(*ink)
+                                paint(pdf, paths)
+                                pdf.endForm()
+                                forms.add(key)
+                            pdf.doForm(key)
+                        elif "ink_strokes" in item:
+                            pdf.setFillColorRGB(*ink)
+                            pdf.translate(0.037, 0.037)
+                            for stroke in item["ink_strokes"]:
+                                add_stroke(pdf, stroke, 0.075)
+                        else:
+                            outline(pdf, item["shapes"], ink)
+                        pdf.restoreState()
+                        if correction(pdf, item["index"], item["char"], x, ty, item["width"] * em, item["height"] * em, opts):
+                            item["crossed_out"] = True
+                        manifest.append(
+                            dict(
+                                page=n + 1,
+                                **{
+                                    k: v
+                                    for k, v in item.items()
+                                    if k not in ("paths", "shapes", "ink_strokes")
+                                },
+                            )
+                        )
             pdf.showPage()
         pdf.save()
         assert [v["index"] for v in manifest] == list(glyphs)
@@ -422,7 +435,7 @@ class Notebook:
             "text": text,
             "settings": asdict(opts),
             "source_sha256": self.sha,
-            "dpi": DPI,
+            "dpi": opts.dpi,
             "heights": heights,
             "hanzi": dict(counts),
             "missing": unseen,
@@ -438,10 +451,17 @@ def compose(engine, text, opts):
         assert len(doc) == len(heights)
         for n, h in enumerate(heights):
             src = doc[n]
-            bm = src.render(scale=DPI / 72)
+            clear = opts.background == paper.INK
+            bm = src.render(
+                scale=paper.render_scale(opts),
+                **({"fill_color": (255, 255, 255, 0), "maybe_alpha": True} if clear else {}),
+            )
             try:
                 buf = io.BytesIO()
-                bm.to_pil().crop((0, 0, WIDTH, h)).save(buf, format="PNG", dpi=(DPI, DPI))
+                ratio = opts.dpi / DPI
+                bm.to_pil().crop((0, 0, round(WIDTH * ratio), round(h * ratio))).save(
+                    buf, format="PNG", dpi=paper.output_dpi(opts)
+                )
                 images.append(buf.getvalue())
             finally:
                 bm.close()

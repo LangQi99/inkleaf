@@ -26,6 +26,16 @@ def main():
     write.add_argument("--out", type=Path, default=ROOT / "output" / "notebook")
     write.add_argument("--seed", type=int, default=42)
     write.add_argument("--em", type=int, default=43)
+    write.add_argument("--paper", choices=["lined", "grid", "letter", "manuscript", "plain"], default="lined")
+    write.add_argument(
+        "--background", choices=["print", "photo", "ink"], default="print", help="打印版、实拍版或仅笔迹"
+    )
+    write.add_argument("--mistake", type=int, default=0)
+    write.add_argument("--position", type=int, default=10)
+    write.add_argument("--roughness", type=int, default=5)
+    write.add_argument("--dpi", type=int, choices=[200, 300, 600], default=200)
+    write.add_argument("--ink", choices=["black", "blue"], default="black")
+    write.add_argument("--size", choices=["a4", "note"], default="note")
     args = cli.parse_args()
     try:
         if args.action == "prepare":
@@ -55,7 +65,19 @@ def main():
             from .writer import Notebook, compose
 
             text = read_document(args.file) if args.file else args.text
-            result = compose(Notebook(), text, Settings(em=args.em, seed=args.seed))
+            result = compose(
+                Notebook(),
+                text,
+                Settings(
+                    seed=args.seed,
+                    em=args.em,
+                    paper=args.paper,
+                    ink=args.ink,
+                    size=args.size,
+                    background=args.background,
+                    dpi=args.dpi, mistake=args.mistake, position=args.position, roughness=args.roughness,
+                ),
+            )
             save(args.out, result)
             print(f"已保存至 {args.out.resolve()}，汉字来源", result[2]["hanzi"])
     except (ValueError, OSError) as exc:

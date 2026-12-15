@@ -3,7 +3,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from .layout import layout
-from .render import DPI, render
+from .render import render
 from .vision import plan_layout, review
 
 
@@ -11,7 +11,7 @@ def compose(generator, text, settings, client=None):
     text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").expandtabs(4)
     if not text.strip():
         raise ValueError("先写一段文字吧")
-    glyphs, log = generator.generate(text, settings.seed)
+    glyphs, log = generator.generate(text, settings.seed, roughness=settings.roughness)
     if client is None:
         pages = layout(text, glyphs, generator.profile, settings)
     else:
@@ -21,7 +21,7 @@ def compose(generator, text, settings, client=None):
     meta = {
         "text": text,
         "settings": asdict(settings),
-        "dpi": DPI,
+        "dpi": settings.dpi,
         "coordinates": "[x_px, y_px, estimated_pressure], top-left origin, before smoothing",
         "adapter_sha256": generator.profile["adapter_sha256"],
         "intensity": generator.intensity,

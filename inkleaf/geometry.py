@@ -36,8 +36,8 @@ def structure(raw):
     return normalize([width_profile(np.asarray(line) * [1.0, -1.0]) for line in raw])
 
 
-def vary(paths, seed, source):
-    if stroke_length(paths) < 1e-7:
+def vary(paths, seed, source, roughness=5):
+    if roughness == 0 or stroke_length(paths) < 1e-7:
         return paths
     rng = np.random.default_rng(seed)
     trace = source == "trace"
@@ -54,6 +54,9 @@ def vary(paths, seed, source):
         if len(path) >= 4:
             xy = gaussian_filter1d(xy, 0.53, axis=0, mode="nearest")
         pressure = np.clip(path[:, 2] * power + rng.normal(0, 0.03), 0.12, 0.96)
+        strength = (roughness / 5) ** 0.5
+        xy = path[:, :2] + strength * (xy - path[:, :2])
+        pressure = np.clip(path[:, 2] + strength * (pressure - path[:, 2]), 0.12, 0.96)
         result.append(np.column_stack([xy, pressure]))
     return normalize(result)
 

@@ -74,7 +74,7 @@ class Generator:
                 score, issues = quality(paths, structure(self.structures[c]))
                 yield Glyph(i, c, seed, paths, "sdt", score, tuple(issues))
 
-    def generate(self, text, seed, *, force_sdt=False):
+    def generate(self, text, seed, *, force_sdt=False, roughness=5):
         result = {}
         candidates = []
         for index, ch in enumerate(text):
@@ -94,7 +94,7 @@ class Generator:
             else:
                 paths = symbol(ch)
                 source = "symbol"
-            result[index] = Glyph(index, ch, salt, vary(paths, salt, source), source)
+            result[index] = Glyph(index, ch, salt, vary(paths, salt, source, roughness), source)
         log, retry = [], []
         for draft in self._neural(candidates):
             result[draft.index] = draft
@@ -123,7 +123,7 @@ class Generator:
             if not g.paths or (not force_sdt and (g.score > 0.174 or g.issues)):
                 g.paths = guided(structure(self.structures[ch]), g.paths)
                 g.source = "guided"
-            g.paths = vary(g.paths, g.seed, g.source)
+            g.paths = vary(g.paths, g.seed, g.source, roughness)
         for entry in log:
             g = result[entry["id"]]
             entry.update(selected=round(g.score, 4), source=g.source)
