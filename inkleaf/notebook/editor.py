@@ -11,21 +11,38 @@ from typing import ClassVar
 
 from inkleaf.assets import ROOT
 from inkleaf.capture import decode_capture
-from inkleaf.server import ASSETS, WEB, Handler
+from inkleaf.layout import Settings
+from inkleaf.server import ASSETS, WEB, Handler, encode
 
-from . import LOCAL
+from . import LOCAL, arrange
 from .writer import Notebook, compose
 
 
 class Editor(Handler):
-    request_limits: ClassVar[dict[str, int]] = {**Handler.request_limits, "/add": 4_000_000}
+    request_limits: ClassVar[dict[str, int]] = {
+        **Handler.request_limits,
+        "/add": 4_000_000,
+        "/studio": 22_000_000,
+        "/arrange": 3_000_000,
+    }
     render_document = staticmethod(compose)
 
     def do_GET(self):
-        if self.path in ("/", "/capture"):
+        if self.path in ("/", "/studio.css", "/studio.js"):
+            name, kind = {
+                "/": ("studio.html", "text/html"),
+                "/studio.css": ("studio.css", "text/css"),
+                "/studio.js": ("studio.js", "text/javascript"),
+            }[self.path]
+            return self.respond(200, kind + "; charset=utf-8", (WEB / name).read_bytes())
+        if self.path == "/capture":
             name, kind = ASSETS[self.path]
             html = (WEB / name).read_bytes().replace(b"<body>", b"<body data-notebook>", 1)
             return self.respond(200, kind, html)
+        if self.path == "/example":
+            return self.data(
+                200, {"text": (ROOT / "examples" / "study.txt").read_text(encoding="utf8").strip()}
+            )
         if self.path == "/formulas":
             text = (ROOT / "examples" / "formulas.txt").read_text(encoding="utf8").strip()
             return self.data(200, {"text": text})
@@ -34,6 +51,7 @@ class Editor(Handler):
                 200,
                 {
                     "app": "inkleaf-notebook",
+                    "model": arrange.MODEL,
                     "letters": len(self.server.engine.pool),
                     "notation": len(self.server.engine.notation.pool),
                 },
@@ -41,6 +59,21 @@ class Editor(Handler):
         return super().do_GET()
 
     def submit(self, req):
+        if not isinstance(req, dict):
+            raise TypeError("无效的请求")
+        if self.path == "/arrange":
+            return arrange.arrange(
+                req.get("source", ""), req.get("instruction", ""), req.get("pages", 0)
+            )
+        if self.path == "/studio":
+            text = req["text"]
+            if not isinstance(text, str) or len(text) > 8000 or text.count("\n") > 600:
+                raise ValueError("本次最多生成 8000 字、600 个换行，请分段书写或使用 AI 整理")
+            opts = Settings(**req["options"])
+            studio = {"marks": req.get("marks", []), "objects": req.get("objects", [])}
+            with self.server.lock:
+                pdf, images, meta = compose(self.server.engine, text, opts, studio=studio)
+            return {"pdf": encode(pdf), "png": [encode(img) for img in images], "meta": meta}
         if self.path != "/add":
             return super().submit(req)
         lines = req["lines"]

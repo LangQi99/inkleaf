@@ -1,12 +1,12 @@
 # 墨页 · InkLeaf
 
-在本机把中文写成手写笔记，导出矢量 PDF 或 200 dpi PNG。先让模型写一页，挑几个字亲手补写。下次遇到这些字，墨页会优先用你的写法。
+把课件、笔记和公式写成手写页。你可以自己排版，也可以让本机 AI 整理初稿，再亲手圈重点、画箭头、补旁注。导出整本 PDF 或单页 PNG。
 
 ![墨页手写样张，横线纸上写着晶体能带笔记和一句校园随笔](examples/handwriting-d857ffd3.png)
 
 ![数字、大小写英文字母与公式手写样张，含晶体能带、求和、积分和一元二次方程](examples/formulas-a76d0cfd.png)
 
-[快速开始](#快速开始) · [导入文件](#导入文件) · [补写自己的字](#补写自己的字) · [公式](#数字字母与公式) · [命令行导出](#命令行导出) · [训练与评测](#训练与评测)
+[快速开始](#快速开始) · [两种写法](#两种写法) · [导入文件](#导入文件) · [补写自己的字](#补写自己的字) · [公式](#数字字母与公式) · [命令行导出](#命令行导出) · [训练与评测](#训练与评测)
 
 ## 快速开始
 
@@ -19,28 +19,46 @@
 ```bash
 git clone https://github.com/LangQi99/inkleaf.git
 cd inkleaf
-uv run --frozen --extra notebook python -m inkleaf.assets
-uv run --frozen --extra notebook python -m inkleaf.notebook serve --open
+uv run --frozen --extra notebook --extra ocr python -m inkleaf.assets
+uv run --frozen --extra notebook --extra ocr python -m inkleaf.notebook serve --open
 ```
 
 浏览器会打开 [本机试写页](http://127.0.0.1:8766)。模型和字形会缓存在 `.cache/`，后续启动只需运行最后一条命令。按 `Ctrl+C` 停止服务。
 
-- 输入正文，选好纸张、字号和墨色，点 **生成手写页**。点 **重写** 可以换一种写法。
-- 点预览图放大，点 **来源** 下载每个字的位置和出处。多页笔记可下载整本 PDF 或当前页 PNG。
-- 网页一次支持 2,000 字、240 个换行。更长的笔记可以从 txt、Word 或 PDF 文件生成。
+## 两种写法
+
+选择 **自己编辑**，可直接写正文，或从「示例」打开[课堂笔记](examples/study.txt)。选中几个字，给它们涂荧光、换墨色、画圈或加下划线。正文上方可以插入公式、表格、流程图、大括号分组和 UML 类图。把光标放进已有表格，再点表格图标，就能逐格修改。
+
+选择 **AI 整理**，可以导入文件、粘贴材料，或点「使用当前正文」。写下整理要求，选择目标篇幅，点「整理成笔记」。例如可以这样写。
+
+> 用一页比较满带、空带和部分填充的能带。定义用蓝色荧光，区别放进表格，最后用一句话总结。
+
+生成后会回到「自己编辑」。AI 加的荧光和下划线也能用选区工具修改。原材料仍在「AI 整理」页，点撤销能找回整理前的正文。目标页数是估计值，导出前请对照原文核对公式、数据和结论。
+
+只有 AI 整理需要 [Ollama](https://ollama.com/)。安装后在终端运行 `ollama pull qwen3.5:9b`，或在启动墨页前用 `INKLEAF_MODEL` 指定 `ollama list` 中已下载的完整模型名。墨页通过 `127.0.0.1:11434` 请求本机模型，缺少模型时会提示安装。自己编辑和手写排版可以独立使用。
+
+### 批注与导出
+
+- 点「生成手写页」更新预览。在纸面上拖动画箭头、直线、虚线、方框和圆圈，或点击纸面写批注。切回选择工具，可以移动批注、调节箭头两端和插图大小。
+- 「更多设置」里可以选打印、实拍或透明背景，调整位置起伏和笔画扰动。随机划掉文字默认关闭。400 字稿纸会给公式留出连续格子，遇到表格和图示时会让出整块空间。
+- PDF 包含全部页面，PNG 下载当前页，支持 200、300 和 600 dpi。文件菜单可下载字形来源。网页每次最多生成 8,000 字、600 个换行。
+- 点「文件 → 保存草稿」下载 `.ink.json`，下次用「打开草稿」继续改。草稿包含当前正文、标注、插图和排版设置。AI 页的原材料和整理要求只放在当前标签页，刷新前请自行保留原文件。
+
+直接输入文本也能排版。行首 `# ` 和 `## ` 表示标题，`> ` 表示旁注，单独一行 `---` 分页。可以用 `==黄色荧光==`、`[[蓝色荧光]]`、`**粉色荧光**`、`__下划线__`、`~~波浪线~~` 标记重点。
 
 ## 导入文件
 
-正文可以直接从文件导入。网页点正文右侧的 **导入文件**；命令行把 `--text` 换成 `--file`，按扩展名自动识别。
+在「自己编辑」点 **导入文件**，或把文件拖入「AI 整理」的材料区。命令行把 `--text` 换成 `--file`，按扩展名自动识别。
 
 ```bash
-uv run --frozen --extra notebook python -m inkleaf.notebook write --file 作业.docx --out output/homework
+uv run --frozen --extra notebook --extra ocr python -m inkleaf.notebook write --file 作业.docx --out output/homework
 ```
 
 - 支持 `.txt`、`.md`、`.docx`、`.pptx`、`.pdf` 和常见图片格式（`.png`、`.jpg`、`.webp`、`.tif` 等）。
+- Word 和 PPTX 可提取正文、表格和常用原生公式。复杂版面、图片中的文字和特殊公式需要手动核对。
 - PDF 逐页读取，混排的扫描页和图片使用本机 OCR。运行 `uv sync --frozen --extra notebook --extra ocr --inexact` 安装识别组件，启动时保留两个 extra。一次最多识别 60 个扫描页。
-- 已配置 `INKLEAF_VISION_*` 时，命令行加 `--vision` 可由多模态接口转录扫描页；图片会发送到该服务。
-- 旧版 `.doc` 请先用 Word 另存为 `.docx`。文件上限 20 MB；可完整导入至多 20 万字，长文可以分段生成。
+- 仅轨迹版命令行支持可选的远程审校。已配置 `INKLEAF_VISION_*` 时，命令行加 `--vision` 可由多模态接口转录扫描页，图片会发送到该服务。
+- 旧版 `.doc` 请先用 Word 另存为 `.docx`。文件上限 20 MB，可完整导入至多 20 万字，长文可以分段生成。
 
 ## 补写自己的字
 
@@ -54,7 +72,7 @@ uv run --frozen --extra notebook python -m inkleaf.notebook write --file 作业.
 
 ## 数字、字母与公式
 
-数字和英文字母可以直接输入。想试试分数、根号和上下标，点试写页的 **公式**，再点 **生成手写页**。也可以在正文中用一对 `$` 标出公式。
+数字和英文字母可以直接输入。想试试分数、根号和上下标，点试写页的 **示例 → 数字与公式**。也可以在正文中用一对 `$` 标出公式。
 
 ```text
 能带的周期性 $E(k)=E(k+\frac{2n\pi}{a})$
@@ -79,7 +97,7 @@ uv run --frozen --extra notebook python -m inkleaf.notebook write --file example
 | 文件 | 内容 |
 | --- | --- |
 | `note.pdf` | 所有页面，保留矢量笔迹 |
-| `page-001.png` 等 | 每页一张 200 dpi 图片 |
+| `page-001.png` 等 | 每页一张 PNG，默认 200 dpi，可用 `--dpi 300` 或 `--dpi 600` 调整 |
 | `strokes.json` | 正文、排版参数、逐字位置和来源。来自笔记的字还带有原稿页码和绘制对象编号 |
 
 ### 需要逐笔坐标时
@@ -206,7 +224,7 @@ uv run --frozen python -m inkleaf write --file examples/bands.txt --vision --out
 准备好模型后，在项目根目录运行测试。测试可以在没有原始 PDF 的环境里执行。
 
 ```bash
-uv run --frozen --extra notebook python -m pytest -q
+uv run --frozen --extra notebook --extra ocr python -m pytest -q
 ```
 
 ## 模型与数据来源

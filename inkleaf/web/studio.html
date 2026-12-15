@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>墨页 · 手写笔记</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="/studio.css" />
+    <script src="/studio.js" defer></script>
+  </head>
+  <body data-notebook>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 40 40" width="36" height="36" aria-hidden="true">
+          <rect width="40" height="40" rx="11" fill="#1f5647" />
+          <path
+            d="M10 30c10-3 10-20 22-21-4 2-3 16-15 16m-6 3c5 3 12-1 18 1"
+            stroke="#f9f6ea"
+            fill="none"
+            stroke-linecap="round"
+            stroke-width="2.3"
+          /></svg
+        >墨页
+      </div>
+      <span class="label">手写笔记</span>
+      <span id="local"><i></i>本机运行</span>
+      <a href="/capture" target="_blank" rel="noopener" id="capture">补写笔迹 ↗</a>
+      <div class="menu">
+        <button data-menu="files" class="soft" data-icon="file">文件</button>
+        <div hidden id="files" class="pop right">
+          <button id="newdoc" data-icon="plus">新建笔记</button>
+          <button id="open" data-icon="folder">打开草稿</button>
+          <button id="save" data-icon="save">保存草稿</button>
+          <a id="manifest" download="字形来源.json">下载字形来源</a>
+        </div>
+      </div>
+      <input type="file" id="draft" hidden accept=".json" />
+      <input
+        type="file"
+        id="file"
+        hidden
+        accept=".txt,.text,.md,.docx,.pptx,.pdf,.png,.jpg,.jpeg,.webp,.bmp,.tif,.tiff"
+      />
+      <input type="file" id="imagefile" hidden accept=".jpg,.jpeg,.png,.webp" />
+      <div class="exports">
+        <a id="png" download="墨页.png" class="soft" data-icon="photo">PNG</a>
+        <a class="primary" id="pdf" download="墨页.pdf" data-icon="download">导出 PDF</a>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <nav aria-label="编辑方式">
+          <button id="manual" class="active" aria-pressed="true" data-icon="pencil">自己编辑</button>
+          <button id="ai" aria-pressed="false" data-icon="spark">AI 整理</button>
+        </nav>
+        <section class="pane" id="editPane">
+          <div class="row">
+            <label for="text">正文</label>
+            <div class="menu">
+              <button data-menu="samples" class="minor">示例 <span data-icon="down"></span></button>
+              <div class="pop right" id="samples" hidden>
+                <button data-example="example">课堂笔记</button
+                ><button data-example="formulas" id="formulas">数字与公式</button>
+                <button data-example="bands">能带分类</button
+                ><button data-example="crystal">晶体对称性</button>
+              </div>
+            </div>
+            <button id="import-button" class="minor" data-icon="upload">导入文件</button>
+          </div>
+          <div class="box">
+            <div class="ribbon">
+              <div class="menu">
+                <button data-menu="headings" title="段落样式">T<span data-icon="down"></span></button>
+                <div id="headings" class="pop" hidden>
+                  <button data-prefix="# ">大标题</button><button data-prefix="## ">小标题</button>
+                  <button data-prefix="">正文</button><button data-prefix="- ">要点</button
+                  ><button data-prefix="> ">旁注</button> <button data-insert="break">分页</button>
+                </div>
+              </div>
+              <button title="荧光笔" id="highlight" data-icon="highlight"></button>
+              <button title="下划线" data-style="underline" data-icon="underline"></button>
+              <button title="圈重点" data-style="circle" data-icon="circle"></button>
+              <b></b>
+              <button title="插入或编辑表格" id="table" data-insert="table" data-icon="table"></button>
+              <button title="插入公式" data-insert="formula" class="math">ƒx</button>
+              <div class="menu">
+                <button data-menu="graphs" title="插入图示" data-icon="flow"></button>
+                <div class="pop right" id="graphs" hidden>
+                  <button data-insert="flow">流程图</button
+                  ><button data-insert="tree">大括号分组</button
+                  ><button data-insert="class">UML 类图</button>
+                </div>
+              </div>
+              <div class="push"></div>
+              <button id="undo" title="撤销" data-icon="undo"></button>
+              <button id="redo" title="重做" data-icon="redo"></button>
+            </div>
+            <div class="editor">
+              <div id="mirror" aria-hidden="true"></div>
+              <textarea
+                id="text"
+                aria-label="笔记正文"
+                placeholder="写下笔记，或从文件导入…"
+                spellcheck="false"
+                maxlength="200000"
+              ></textarea>
+            </div>
+            <div class="foot">
+              <button id="guide" data-icon="info">编辑用法</button><small id="count"></small>
+            </div>
+          </div>
+          <div class="row sheet">
+            <strong>纸张与笔迹</strong
+            ><button class="minor" id="options" data-icon="sliders">更多设置</button>
+          </div>
+          <div id="papers" aria-label="纸张">
+            <button data-paper="lined" class="active"><i></i>横线</button>
+            <button data-paper="grid"><i></i>方格</button>
+            <button data-paper="plain"><i></i>白纸</button>
+            <button data-paper="letter"><i></i>信纸</button>
+            <button data-paper="manuscript"><i></i>稿纸</button>
+          </div>
+          <div class="row slider">
+            <label for="em">字号</label
+            ><input type="range" id="em" min="36" max="88" value="51" /><output id="emval">51</output>
+            <b></b>
+            <div class="swatches">
+              <button data-ink="black" aria-label="墨黑" class="active"></button
+              ><button data-ink="blue" aria-label="靛蓝"></button>
+            </div>
+          </div>
+          <button class="primary action" id="submit" data-icon="pencil">生成手写页</button>
+        </section>
+        <section class="pane" id="aiPane" hidden>
+          <div class="row">
+            <strong>学习材料</strong><button id="fromText" class="minor">使用当前正文</button>
+          </div>
+          <div id="drop">
+            <button id="aiImport" data-icon="upload">导入课件或笔记</button
+            ><small id="sourcefile">PDF、PPTX、Word、图片或文本</small>
+          </div>
+          <textarea
+            id="source"
+            maxlength="200000"
+            placeholder="也可以直接粘贴材料，留空时按主题写作"
+            aria-label="学习材料"
+          ></textarea>
+          <div class="row"><label for="instruction">整理要求</label></div>
+          <textarea
+            id="instruction"
+            maxlength="1000"
+            placeholder="例如，把第三章整理成复习笔记。定义用蓝色荧光笔，重要结论画下划线，易混概念用表格对比。"
+          ></textarea>
+          <div class="chips">
+            <button>考前提纲</button><button>概念对比</button><button>梳理流程</button>
+          </div>
+          <div class="row">
+            <label for="goal">目标篇幅</label
+            ><select id="goal">
+              <option value="0">自动</option>
+              <option value="1">约 1 页</option>
+              <option value="2">约 2 页</option>
+              <option value="3">约 3 页</option>
+              <option value="4">约 4 页</option>
+              <option value="5">约 5 页</option>
+              <option value="6">约 6 页</option>
+            </select>
+          </div>
+          <div class="helper"><span id="model"></span> · 在本机整理，生成后可继续编辑</div>
+          <button id="arrange" class="primary action" data-icon="spark">整理成笔记</button>
+        </section>
+        <div id="status" role="status"></div>
+      </aside>
+      <section class="desk">
+        <div class="previewbar">
+          <strong>手写预览</strong>
+          <button id="shuffle" data-icon="shuffle" title="换一组笔迹">重写</button>
+          <div class="toolbox" id="tools">
+            <button data-tool="move" class="active" data-icon="cursor" title="选择与移动"></button>
+            <button data-tool="arrow" data-icon="arrow" title="箭头"></button>
+            <button data-tool="line" data-icon="line" title="直线"></button>
+            <button data-tool="dash" data-icon="dash" title="虚线"></button>
+            <button data-tool="box" data-icon="box" title="方框"></button>
+            <button data-tool="circle" data-icon="circle" title="圈画"></button>
+            <button data-tool="note" data-icon="note" title="手写批注"></button>
+            <button id="addimage" data-icon="photo" title="插入图片"></button>
+            <b></b>
+            <div class="menu">
+              <button data-menu="pens" title="批注墨色" id="penColor"><i></i></button>
+              <div class="pop right" id="pens" hidden>
+                <button data-color="blue">靛蓝</button><button data-color="red">朱红</button
+                ><button data-color="green">松绿</button><button data-color="black">墨黑</button>
+              </div>
+            </div>
+          </div>
+          <div class="zoom">
+            <button id="out" title="缩小" data-icon="minus"></button
+            ><button id="fit" title="适合页面">适应</button
+            ><button id="in" title="放大" data-icon="plus"></button>
+          </div>
+        </div>
+        <div id="workspace">
+          <div id="surface">
+            <div class="paper" id="paper">
+              <img id="page" draggable="false" alt="手写笔记预览" />
+              <svg id="overlay" xmlns="http://www.w3.org/2000/svg"></svg>
+            </div>
+          </div>
+        </div>
+        <div id="busy" hidden><i></i><span>正在书写…</span></div>
+        <div class="pager" id="pager" hidden>
+          <button id="prev" data-icon="prev" title="上一页"></button><span id="which"></span
+          ><button id="next" data-icon="next" title="下一页"></button>
+        </div>
+        <div id="objectbar" hidden>
+          <button id="smaller" title="缩小批注">−</button
+          ><button id="bigger" title="放大批注">＋</button><button id="editnote">编辑</button
+          ><button id="remove" data-icon="trash">删除</button>
+        </div>
+      </section>
+    </main>
+    <div id="palette" hidden>
+      <button title="黄色荧光" data-style="yellow"></button
+      ><button title="蓝色荧光" data-style="sky"></button
+      ><button title="粉色荧光" data-style="pink"></button
+      ><button title="绿色荧光" data-style="mint"></button> <b></b
+      ><button data-style="underline" data-icon="underline" title="下划线"></button>
+      <button data-style="wave" title="波浪线" data-icon="wave"></button>
+      <button data-style="strike" title="划掉" data-icon="strike"></button>
+      <button data-style="circle" data-icon="circle" title="圈重点"></button>
+      <b></b><button data-style="red" title="朱红">字</button
+      ><button data-style="blue" title="靛蓝">字</button>
+      <button data-style="green" title="松绿">字</button
+      ><button data-style="clear" title="清除标注" data-icon="eraser"></button>
+    </div>
+    <dialog id="dialog">
+      <form method="dialog" id="modal">
+        <div class="row">
+          <h2 id="dialogTitle"></h2>
+          <button type="button" id="close" data-icon="close" title="关闭"></button>
+        </div>
+        <div id="dialogBody"></div>
+        <div class="end">
+          <button type="button" class="soft" id="cancel">取消</button
+          ><button type="submit" class="primary" id="accept">确定</button>
+        </div>
+      </form>
+    </dialog>
+  </body>
+</html>

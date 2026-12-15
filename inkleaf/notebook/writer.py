@@ -11,6 +11,7 @@ from statistics import median
 
 import numpy as np
 import pypdfium2 as pdfium
+from reportlab.lib.colors import HexColor
 from reportlab.pdfgen.canvas import Canvas
 from scipy import ndimage
 
@@ -24,6 +25,7 @@ from inkleaf.render import DPI, add_stroke, correction
 from . import LOCAL, PROFILE
 from .calibration import correct
 from .formula import equations
+from .marks import COLORS
 from .masks import centered, contours, crop, draw_prediction, outline, render_masks
 from .motion import load_motion
 from .notation import LETTERS, PLAIN, Notation
@@ -90,64 +92,6 @@ def perturb(paths, opts, index):
         return [cmd[0], *(values + amp * np.sin(phase + values[:, ::-1] * 0.4)).ravel()]
 
     return [[odd, [shift(cmd) for cmd in commands]] for odd, commands in paths]
-
-
-def manuscript(text, glyphs, opts):
-    """Preserve a complete expression in adjacent cells instead of indexing TeX tokens."""
-    pages = []
-    em = opts.em
-    row = 0
-    start = 0
-    for para in text.split("\n"):
-        col = 0
-        items = []
-
-        def flush(row, items, start=start):
-            page, line = divmod(row, 20)
-            while len(pages) <= page:
-                pages.append([])
-            if items:
-                _, top, side = paper.cell(WIDTH, line, 0)
-                pages[page].append(
-                    (top + side / 2, opts.heading and start == 0 and "\n" in text, items)
-                )
-
-        pos = start
-        while pos < start + len(para):
-            g = glyphs.get(pos)
-            _, _, side = paper.cell(WIDTH, 0, 0)
-            count = 1
-            if g and "parts" in g:
-                count = min(20, max(1, int(np.ceil(em * g["width"] / side + 0.25))))
-            if col + count > 20:
-                flush(row, items)
-                row += 1
-                items = []
-                col = 0
-            if g:
-                item = g.copy()
-                if count == 1:
-                    x, y, factor = paper.cell_fit(
-                        WIDTH, row % 20, col, em * g["width"], em * g["height"], opts, pos
-                    )
-                else:
-                    x, y, _ = paper.cell(WIDTH, row % 20, col)
-                    factor = min(
-                        1,
-                        side * 0.94 / (em * g["height"]),
-                        side * (count - 0.16) / (em * g["width"]),
-                    )
-                    x += (count * side - g["width"] * factor * em) / 2
-                    y += (side - g["height"] * factor * em) / 2
-                for key in ("width", "height", "scale"):
-                    item[key] *= factor
-                items.append(dict(item, x=x, y=y))
-            col += count
-            pos = g.get("end", pos + 1) if g else pos + 1
-        flush(row, items)
-        row += 1
-        start += len(para) + 1
-    return pages
 
 
 def compose_gong(byid):
@@ -424,10 +368,7 @@ class Notebook:
             out[i] = shape
         return out
 
-    def create(self, text, opts):
-        text = text.replace("\r\n", "\n").replace("\r", "\n").strip("\n").expandtabs(4)
-        if not text.strip():
-            raise ValueError("先写一段文字吧")
+    def shape(self, text, opts):
         masked, formulas = equations(text, self.notation, opts.seed)
         glyphs = balance(self.make(masked, opts.seed, opts.roughness), draw_glyph)
         # Scripts have a different physical line weight from the same glyph in the body.
@@ -445,68 +386,104 @@ class Notebook:
                 )
             if opts.roughness and g["source"] in ("pdf", "component"):
                 g["paths"] = perturb(g["paths"], opts, i)
+        return glyphs, formulas
+
+    def create(self, text, opts, *, studio=None):
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        if not text.strip():
+            raise ValueError("先写一段文字吧")
         em = opts.em
-        pages = [[]]
-        top = 78
-        left = 135
-        right = WIDTH - 66
-        baseline = top + em * 0.91
-        offset = 0
-        for index, para in enumerate(text.split("\n")):
-            ids = [i for i in range(offset, offset + len(para)) if i in glyphs]
-            if not ids:
-                baseline += em * 0.98
-            start = 0
-            while start < len(ids):
-                x = left
-                current = []
-                for i in ids[start:]:
-                    item = glyphs[i].copy()
-                    if current:
-                        prev = current[-1]
-                        gap = item["gap"] + sum(
-                            0.45 if ch != "　" else 1
-                            for ch in text[prev.get("end", prev["index"] + 1) : i]
-                        )
-                    else:
-                        gap = 0 if start else min(4, (i - offset) * 0.45)
-                    x += gap * em
-                    if not current and "parts" in item and item["width"] * em > right - x:
-                        ratio = (right - x) / (em * item["width"])
-                        if ratio < 0.42:
-                            raise ValueError("公式太长，请在等号或加号处拆成两行")
-                        for key in ("scale", "width", "height", "shift"):
-                            item[key] *= ratio
-                    item.update(x=x)
-                    x += item["width"] * em
-                    current.append(item)
-                    if x > right:
-                        current = current[: break_before(text, [a["index"] for a in current])]
-                        break
-                above = max(v["height"] * 0.5 - v["shift"] for v in current)
-                below = max(v["height"] * 0.5 + v["shift"] for v in current)
-                extra = max(0.0, above - 0.81)
-                baseline += extra * em
-                if (above + below) * em > HEIGHT - 2 * top - 2 * em:
-                    raise ValueError("公式嵌套太高，请拆成多行")
-                if baseline + max(1.0, below + 0.13) * em > HEIGHT - top:
-                    if pages[-1]:
-                        pages.append([])
-                    baseline = top + (0.91 + extra) * em
-                for item in current:
-                    item["y"] = baseline + (item["shift"] - 0.5 * item["height"]) * em
-                pages[-1].append((baseline, opts.heading and index == 0 and "\n" in text, current))
-                baseline += em * (1.94 + max(0.0, below - 0.81))
-                start += len(current)
-            offset += len(para) + 1
-        heights = [HEIGHT] * len(pages)
-        if opts.size == "note":
-            y, _, last_line = pages[-1][-1]
-            bottom = max(v["y"] + v["height"] * em for v in last_line)
-            heights[-1] = min(HEIGHT, int(max(y + em * 1.02, bottom + em * 0.15) + top))
-        if opts.paper == "manuscript":
-            pages = manuscript(text, glyphs, opts)
+        doc = None
+        if (
+            studio is not None
+            or opts.paper == "manuscript"
+            or any(
+                line.startswith(
+                    (
+                        "# ",
+                        "## ",
+                        "### ",
+                        "> ",
+                        "流程：",
+                        "流程图：",
+                        "分组：",
+                        "树状图：",
+                        "类图：",
+                        "| ",
+                        "---",
+                    )
+                )
+                for line in text.splitlines()
+            )
+        ):
+            from .document import Document
+
+            doc = Document(text, opts, **(studio or {}))
+            glyphs, formulas, pages, heights = doc.layout(self)
+        else:
+            text = text.strip("\n").expandtabs(4)
+            glyphs, formulas = self.shape(text, opts)
+            em = opts.em
+            pages = [[]]
+            top = 78
+            left = 135
+            right = WIDTH - 66
+            baseline = top + em * 0.91
+            offset = 0
+            for index, para in enumerate(text.split("\n")):
+                ids = [i for i in range(offset, offset + len(para)) if i in glyphs]
+                if not ids:
+                    baseline += em * 0.98
+                start = 0
+                while start < len(ids):
+                    x = left
+                    current = []
+                    for i in ids[start:]:
+                        item = glyphs[i].copy()
+                        if current:
+                            prev = current[-1]
+                            gap = item["gap"] + sum(
+                                0.45 if ch != "　" else 1
+                                for ch in text[prev.get("end", prev["index"] + 1) : i]
+                            )
+                        else:
+                            gap = 0 if start else min(4, (i - offset) * 0.45)
+                        x += gap * em
+                        if not current and "parts" in item and item["width"] * em > right - x:
+                            ratio = (right - x) / (em * item["width"])
+                            if ratio < 0.42:
+                                raise ValueError("公式太长，请在等号或加号处拆成两行")
+                            for key in ("scale", "width", "height", "shift"):
+                                item[key] *= ratio
+                        item.update(x=x)
+                        x += item["width"] * em
+                        current.append(item)
+                        if x > right:
+                            current = current[: break_before(text, [a["index"] for a in current])]
+                            break
+                    above = max(v["height"] * 0.5 - v["shift"] for v in current)
+                    below = max(v["height"] * 0.5 + v["shift"] for v in current)
+                    extra = max(0.0, above - 0.81)
+                    baseline += extra * em
+                    if (above + below) * em > HEIGHT - 2 * top - 2 * em:
+                        raise ValueError("公式嵌套太高，请拆成多行")
+                    if baseline + max(1.0, below + 0.13) * em > HEIGHT - top:
+                        if pages[-1]:
+                            pages.append([])
+                        baseline = top + (0.91 + extra) * em
+                    for item in current:
+                        item["y"] = baseline + (item["shift"] - 0.5 * item["height"]) * em
+                    pages[-1].append(
+                        (baseline, opts.heading and index == 0 and "\n" in text, current)
+                    )
+                    baseline += em * (1.94 + max(0.0, below - 0.81))
+                    start += len(current)
+                offset += len(para) + 1
             heights = [HEIGHT] * len(pages)
+            if opts.size == "note":
+                y, _, last_line = pages[-1][-1]
+                bottom = max(v["y"] + v["height"] * em for v in last_line)
+                heights[-1] = min(HEIGHT, int(max(y + em * 1.02, bottom + em * 0.15) + top))
         pdfbuf = io.BytesIO()
         pdf = Canvas(pdfbuf, invariant=1, pageCompression=1)
         pdf.setTitle("墨页 · 笔记试写")
@@ -524,8 +501,14 @@ class Notebook:
                     baseline=baseline,
                 )
                 for baseline, heading, row in lines
+                if baseline is not None
             ]
-            with paper.page(pdf, WIDTH, h, rules, opts, n):
+            with paper.page(
+                pdf, WIDTH, h, rules, opts, n, reserved=doc.reserved[n] if doc else ()
+            ) as angle:
+                if doc:
+                    doc.angles.append(angle)
+                    doc.paint(pdf, n, True)
                 for _baseline, _heading, row in lines:
                     for item in row:
                         x, ty = item["x"], item["y"]
@@ -538,20 +521,22 @@ class Notebook:
                         pdf.saveState()
                         pdf.translate(x, ty)
                         pdf.scale(item["scale"] * em, item["scale"] * em)
+                        item_ink = HexColor(COLORS[item["color"]]).rgb() if "color" in item else ink
                         if "paths" in item:
                             key = ("math" if item["source"] == "math_pdf" else "sample") + str(
                                 item["reference"] + 1
                             )
+                            key += "_" + item.get("color", "default")
                             if opts.roughness:
                                 key += "_" + str(item["index"])
                             if key not in forms:
                                 pdf.beginForm(key, -1, -1, 40, 40)
-                                draw_glyph(pdf, item, ink)
+                                draw_glyph(pdf, item, item_ink)
                                 pdf.endForm()
                                 forms.add(key)
                             pdf.doForm(key)
                         else:
-                            draw_glyph(pdf, item, ink)
+                            draw_glyph(pdf, item, item_ink)
                         pdf.restoreState()
                         if correction(
                             pdf,
@@ -583,6 +568,8 @@ class Notebook:
                                 }
                                 for part in item["parts"]
                             ]
+                if doc:
+                    doc.paint(pdf, n, False)
             pdf.showPage()
         pdf.save()
         assert [v["index"] for v in manifest] == list(glyphs)
@@ -618,11 +605,14 @@ class Notebook:
             "missing": unseen,
             "glyphs": manifest,
         }
+        if doc:
+            meta["objects"] = doc.objects.positions
+            meta["angles"] = doc.angles
         return pdfbuf.getvalue(), heights, meta
 
 
-def compose(engine, text, opts):
-    pdf, heights, meta = engine.create(text, opts)
+def compose(engine, text, opts, *, studio=None):
+    pdf, heights, meta = engine.create(text, opts, studio=studio)
     images = []
     with pdfium.PdfDocument(pdf) as doc:
         assert len(doc) == len(heights)

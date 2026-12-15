@@ -198,7 +198,9 @@ def _extend(rules: list[Rule], settings, height: float) -> list[Rule]:
     return rules + extra
 
 
-def _draw_rules(canvas, width: float, height: float, rules: list[Rule], settings, rng) -> None:
+def _draw_rules(
+    canvas, width: float, height: float, rules: list[Rule], settings, rng, reserved=()
+) -> None:
     photo = settings.background == PHOTO
     jitter = 0.45 if photo else 0.0
     for rule in _extend(rules, settings, height):
@@ -216,6 +218,8 @@ def _draw_rules(canvas, width: float, height: float, rules: list[Rule], settings
     if settings.paper in ("lined", "letter"):
         canvas.setStrokeColor(HexColor(_LINE["photo" if photo else "print"]))
         for rule in _extend(rules, settings, height):
+            if any(y0 <= rule.y <= y1 for y0, y1 in reserved):
+                continue
             canvas.setLineWidth(1.7 if photo else 1.6)
             _wavy(canvas, [(48, rule.y), (width - 48, rule.y)], rng, jitter)
         if settings.paper == "letter":
@@ -227,6 +231,8 @@ def _draw_rules(canvas, width: float, height: float, rules: list[Rule], settings
         canvas.setLineWidth(1.2)
         for row in range(20):
             x, y, side = cell(width, row, 0)
+            if any(y < y1 and y + side > y0 for y0, y1 in reserved):
+                continue
             canvas.rect(x, y, 20 * side, side, stroke=1, fill=0)
             for col in range(1, 20):
                 canvas.line(x + side * col, y, x + side * col, y + side)
@@ -241,7 +247,9 @@ def _draw_rules(canvas, width: float, height: float, rules: list[Rule], settings
 
 
 @contextmanager
-def page(canvas, width: float, height: float, rules: list[Rule], settings, index: int = 0):
+def page(
+    canvas, width: float, height: float, rules: list[Rule], settings, index: int = 0, *, reserved=()
+):
     """Paint the page and enter a top-left, y-down pixel coordinate system."""
     factor = 72 / DPI
     canvas.setPageSize((width * factor, height * factor))
@@ -249,6 +257,7 @@ def page(canvas, width: float, height: float, rules: list[Rule], settings, index
     rng = random.Random(f"{settings.seed}/{index}/{width}/{height}")
 
     canvas.saveState()
+    rotation = 0.0
     if settings.background == PRINT:
         canvas.setFillColor(HexColor("#FFFFFF"))
         canvas.rect(0, 0, width * factor, height * factor, stroke=0, fill=1)
@@ -263,6 +272,7 @@ def page(canvas, width: float, height: float, rules: list[Rule], settings, index
             canvas.rect(0, 0, width * factor, height * factor, stroke=0, fill=1)
             canvas.translate(width * factor / 2, height * factor / 2)
             canvas.rotate(angle)
+            rotation = -angle
             canvas.translate(-width * factor / 2, -height * factor / 2)
             canvas.saveState()
             canvas.setFillColor(HexColor("#000000"))
@@ -275,9 +285,9 @@ def page(canvas, width: float, height: float, rules: list[Rule], settings, index
     canvas.scale(factor, -factor)
     canvas.setLineCap(1)
     if settings.background != INK:
-        _draw_rules(canvas, width, height, rules, settings, rng)
+        _draw_rules(canvas, width, height, rules, settings, rng, reserved)
     try:
-        yield
+        yield rotation
     finally:
         canvas.restoreState()
 
