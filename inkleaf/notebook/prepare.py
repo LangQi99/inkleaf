@@ -30,13 +30,17 @@ def to_curves(ss, x0, y0):
     return out
 
 
-def read_index():
-    data = json.loads(INDEX.read_text())
+def read_index(path=INDEX):
+    data = json.loads(path.read_text(encoding="utf-8"))
     return data["sha256"], [dict(zip(data["columns"], row, strict=True)) for row in data["samples"]]
 
 
 def prepare(pdf, directory=LOCAL):
-    expected, records = read_index()
+    # Prefer the complete local annotations, which are kept next to the outlines.
+    index = directory / "pdf" / "index.json"
+    if not index.is_file():
+        index = INDEX
+    expected, records = read_index(index)
     if sha256(pdf) != expected:
         raise ValueError("该 PDF 与分字标注不匹配，请使用最初的 25 页笔记。")
     import pymupdf
@@ -62,7 +66,7 @@ def prepare(pdf, directory=LOCAL):
     try:
         with gzip.open(temp, "wt", encoding="utf-8", compresslevel=3) as f:
             json.dump(
-                {"sha256": expected, "samples": records},
+                {"sha256": expected, "index_sha256": sha256(index), "samples": records},
                 f,
                 ensure_ascii=False,
                 separators=(",", ":"),

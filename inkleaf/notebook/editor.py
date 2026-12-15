@@ -9,6 +9,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 from typing import ClassVar
 
+from inkleaf.assets import ROOT
 from inkleaf.capture import decode_capture
 from inkleaf.server import ASSETS, WEB, Handler
 
@@ -25,9 +26,17 @@ class Editor(Handler):
             name, kind = ASSETS[self.path]
             html = (WEB / name).read_bytes().replace(b"<body>", b"<body data-notebook>", 1)
             return self.respond(200, kind, html)
+        if self.path == "/formulas":
+            text = (ROOT / "examples" / "formulas.txt").read_text(encoding="utf8").strip()
+            return self.data(200, {"text": text})
         if self.path == "/notebook":
             return self.data(
-                200, {"app": "inkleaf-notebook", "letters": len(self.server.engine.pool)}
+                200,
+                {
+                    "app": "inkleaf-notebook",
+                    "letters": len(self.server.engine.pool),
+                    "notation": len(self.server.engine.notation.pool),
+                },
             )
         return super().do_GET()
 
@@ -35,8 +44,8 @@ class Editor(Handler):
         if self.path != "/add":
             return super().submit(req)
         lines = req["lines"]
-        if len(lines) != 1 or not re.fullmatch(r"[一-鿿]{1,8}", lines[0]["text"]):
-            raise ValueError("每行可补写一到八个汉字")
+        if len(lines) != 1 or not re.fullmatch(r"[一-鿿a-zA-Z0-9]{1,8}", lines[0]["text"]):
+            raise ValueError("每行可补写一至八个汉字、英文字母或数字")
         items = decode_capture(req)
         raw = json.dumps(req, ensure_ascii=False, allow_nan=False).encode()
         engine = self.server.engine
@@ -52,8 +61,8 @@ class Editor(Handler):
         return {"ok": True}
 
 
-def make_server(port, directory=LOCAL):
-    engine = Notebook(directory)
+def make_server(port, directory=LOCAL, *, motion=True):
+    engine = Notebook(directory, motion=motion)
     app = ThreadingHTTPServer(("127.0.0.1", port), Editor)
     app.lock = threading.Lock()
     app.engine = engine

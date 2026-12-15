@@ -3,6 +3,17 @@ const editor=$("editor"), text=$("text"), statusLine=$("status");
 const notebook=document.body.hasAttribute("data-notebook");
 if(notebook){
   $("em").value=43;
+  $("formulas").hidden=false;
+  $("formulas").onclick=async()=>{
+    try{
+      const res=await fetch("/formulas");
+      if(!res.ok)throw new Error();
+      text.value=(await res.json()).text;
+      dirty();
+    }catch{
+      statusLine.textContent="公式示例加载失败，请检查本机服务。";
+    }
+  };
   $("pen").closest(".row").hidden=true;
   document.querySelector(".subtitle").textContent="原笔迹试写";
   document.title="墨页 · 原笔迹试写";
@@ -88,7 +99,8 @@ fetch("/samples").then(r=>r.json()).then(data=>{
   samples=data;text.value=notebook?samples.bands:samples.crystal;refresh();write(true);
 }).catch(()=>{statusLine.textContent="示例加载失败，请检查本机服务。"});
 
-function showSources({hanzi, missing}){
+function showSources({hanzi, missing, missing_notation="", notation={}, formulas=0}){
+  missing+=missing_notation;
   const capture=document.querySelector(".capture-link");
   const chars=Array.from(missing);
   capture.href="/capture"+(chars.length?"#"+encodeURIComponent(missing):"");
@@ -100,6 +112,11 @@ function showSources({hanzi, missing}){
   if(hanzi.trace)stats.push(hanzi.trace+" 个描线字");
   if(hanzi.component)stats.push(hanzi.component+" 个部件组合");
   if(generated)stats.push(generated+" 个模型补字");
+  const handwritten=(notation.math_pdf||0)+(notation.math_pen||0);
+  if(handwritten)stats.push(handwritten+" 个原笔迹符号");
+  if(notation.math_model)stats.push(notation.math_model+" 个模型补写符号");
+  if(notation.math_template)stats.push(notation.math_template+" 个通用符号");
+  if(formulas)stats.push(formulas+" 个公式");
   statusLine.textContent=stats.join(" · ");
   if(missing)statusLine.textContent+="（"+chars.slice(0,8).join("")+(chars.length>8?"…":"")+"）";
 }

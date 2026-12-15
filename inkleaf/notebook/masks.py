@@ -5,7 +5,7 @@ import io
 import numpy as np
 import pypdfium2 as pdfium
 from reportlab.pdfgen.canvas import Canvas
-from scipy.ndimage import map_coordinates
+from scipy.ndimage import gaussian_filter1d, map_coordinates
 from skimage.measure import approximate_polygon, find_contours
 
 from inkleaf.geometry import stroke_length
@@ -75,23 +75,35 @@ def draw_prediction(c, paths, side):
         add_stroke(c, p * [factor, factor, 1] + [pad[0], pad[1], 0], pen)
 
 
-def contours(mask):
-    # Isolines preserve counters, local taper and connected ink without guessing pen order.
+def smooth_ring(pts):
+    """Smooth sampling steps along the outline without blurring ink onto the paper."""
+    distances = np.r_[0, np.linalg.norm(np.diff(pts, axis=0), axis=1).cumsum()]
+    length = distances[-1]
+    if len(pts) < 5 or length < 4:
+        return pts
+    positions = np.linspace(0, length, int(np.ceil(length * 1.65)), endpoint=False)
+    ring = np.column_stack([np.interp(positions, distances, axis) for axis in pts.T])
+    ring = gaussian_filter1d(ring, 1.15, axis=0, mode="wrap")
+    return np.vstack([ring, ring[:1]])
+
+
+def contours(mask, *, solid=False):
+    # Trace the learned boundary for solid ink. Keep the soft edges of small symbols.
     levels = []
     pad = 2
-    for level in (0.20, 0.40, 0.61, 0.81):
+    for level in (0.40,) if solid else (0.20, 0.40, 0.61, 0.81):
         layer = []
         for ring in find_contours(np.pad(mask, pad), level, fully_connected="high"):
             pts = approximate_polygon(ring[:, ::-1] - pad + 0.5, tolerance=0.093)
             if len(pts) >= 4:
-                layer.append(pts)
+                layer.append(smooth_ring(pts) if solid else pts)
         levels.append(layer)
     return levels
 
 
 def outline(c, levels, ink=(0.055, 0.062, 0.088)):
     for z, layer in enumerate(levels):
-        strength = (0.27, 0.57, 0.83, 0.995)[z]
+        strength = 1.0 if len(levels) == 1 else (0.27, 0.57, 0.83, 0.995)[z]
         shape = c.beginPath()
         for pts in layer:
             shape.moveTo(*pts[0])

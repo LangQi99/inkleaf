@@ -15,6 +15,10 @@ def main():
     prep = commands.add_parser("prepare", help="从已标注的原笔记提取字库")
     prep.add_argument("pdf", type=Path)
     commands.add_parser("train", help="用本地字库校准缺字模型并按字交叉验证")
+    commands.add_parser("finetune", help="用本地原笔迹微调 SDT 的笔尖位移预测层")
+    math = commands.add_parser("train-math", help="从本地标注训练数理笔迹和公式间距")
+    math.add_argument("--pdf", type=Path)
+    math.add_argument("--index", type=Path)
     serve = commands.add_parser("serve", help="本机试写页")
     serve.add_argument("--port", type=int, default=8766)
     serve.add_argument("--open", action="store_true")
@@ -25,6 +29,10 @@ def main():
     write.add_argument("--out", type=Path, default=ROOT / "output" / "notebook")
     write.add_argument("--seed", type=int, default=42)
     write.add_argument("--em", type=int, default=43)
+    for command in (serve, write):
+        command.add_argument(
+            "--no-motion", action="store_true", help="跳过笔尖位移微调，保留原校正网络"
+        )
     args = cli.parse_args()
     try:
         if args.action == "prepare":
@@ -36,14 +44,32 @@ def main():
 
             scores = train()
             print(
-                f"留出 {scores['training']} 种字，平均 Dice 从 {scores['baseline']:.3f} 提高到 {scores['adjusted']:.3f}"
+                f"用 {scores['variants']} 份笔迹训练，按字留出 {scores['tested']} 种字，"
+                f"平均 Dice 旧版 {scores['previous']:.3f}，本次 {scores['adjusted']:.3f}"
+            )
+        elif args.action == "finetune":
+            from .motion import finetune
+
+            print("笔尖位移权重已保存到", finetune())
+        elif args.action == "train-math":
+            from .train_math import train_math
+
+            info = train_math(pdf=args.pdf, index=args.index)
+            result = info["validation"]
+            print(
+                f"已用 {len(info['pages'])} 页的 {info['count']} 个样本训练 {result['identities']} 种数理字符。"
+                f"按字符留出的平均 Dice 从 {result['before']:.3f} 到 {result['after']:.3f}"
             )
         elif args.action == "serve":
             from .editor import make_server
 
-            with make_server(args.port) as app:
+            with make_server(args.port, motion=not args.no_motion) as app:
                 url = f"http://127.0.0.1:{app.server_port}"
-                print(f"墨页 · 原笔迹试写  {url}  已载入 {len(app.engine.pool)} 种原字", flush=True)
+                print(
+                    f"墨页 · 原笔迹试写  {url}  已载入 {len(app.engine.pool)} 种原字，"
+                    f"{len(app.engine.notation.pool)} 种数理符号",
+                    flush=True,
+                )
                 if args.open:
                     webbrowser.open(url)
                 try:
@@ -54,9 +80,13 @@ def main():
             from .writer import Notebook, compose
 
             text = args.file.read_text(encoding="utf-8-sig") if args.file else args.text
-            result = compose(Notebook(), text, Settings(em=args.em, seed=args.seed))
+            engine = Notebook(motion=not args.no_motion)
+            result = compose(engine, text, Settings(em=args.em, seed=args.seed))
             save(args.out, result)
-            print(f"已保存至 {args.out.resolve()}，汉字来源", result[2]["hanzi"])
+            meta = result[2]
+            print(f"已保存至 {args.out.resolve()}，汉字来源", meta["hanzi"])
+            if meta["notation"]:
+                print(f"共 {meta['formulas']} 个公式，数理符号来源", meta["notation"])
     except (ValueError, OSError) as exc:
         cli.error(str(exc))
 

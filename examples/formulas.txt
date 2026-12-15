@@ -1,0 +1,14 @@
+数字与字母
+0123456789    3.1415926
+ABCDEFGHIJKLMNOPQRSTUVWXYZ
+abcdefghijklmnopqrstuvwxyz
+晶体能带
+$E(k)=E(k+\frac{2n\pi}{a})$    $E(k)=E(-k)$
+$E(k)=\frac{\hbar^2 k^2}{2m}$    $k_n=\frac{2\pi n}{L}$
+$\psi_k(x)=e^{ikx}u_k(x)$    $N(E)=\lim_{\Delta E\to0}\frac{\Delta Z}{\Delta E}$
+求和与积分
+$\sum_{n=1}^{N} n=\frac{N(N+1)}{2}$
+$\int_0^1 x^3\,dx=\frac{1}{4}$    $\int_{-\infty}^{\infty} e^{-x^2}\,dx=\sqrt{\pi}$
+一元二次方程
+$ax^2+bx+c=0$    $a \ne 0$
+$x_{1,2}=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$

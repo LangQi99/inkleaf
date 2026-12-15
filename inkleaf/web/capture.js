@@ -3,12 +3,12 @@ const prompts=["天光落在纸上","春风吹过山谷","我把今天写下","�
 const notebook=document.body.hasAttribute("data-notebook");
 const changes=notebook&&window.BroadcastChannel?new BroadcastChannel("inkleaf-notebook"):null;
 if(notebook){
-  const wanted=Array.from(decodeURIComponent(location.hash.slice(1))).filter(c=>/^[一-鿿]$/u.test(c));
+  const wanted=Array.from(decodeURIComponent(location.hash.slice(1))).filter(c=>/^[一-鿿a-zA-Z0-9]$/u.test(c));
   prompts.length=0;
   for(let i=0;i<wanted.length;i+=5)prompts.push(wanted.slice(i,i+5).join(""));
   $("prompt").value=prompts[0]||"天光落在纸上";
   $("save-line").textContent="保存到本机字库";
-  document.querySelector(".capture p").textContent="每格写一字，核对预览后保存。笔迹只存到本机项目里。";
+  document.querySelector(".capture p").textContent="每格写一个汉字、数字或英文字母，核对预览后保存。笔迹只存到本机项目里。";
 }
 const lines=[];
 let pen=null, strokes=[], owners=[];

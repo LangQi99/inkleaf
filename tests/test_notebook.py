@@ -106,3 +106,61 @@ def test_capture_is_local_and_reloads(tmp_path):
     assert len(list((tmp_path / "captures").glob("*.json"))) == 1
     _, _, meta = Notebook(tmp_path).create("一", Settings())
     assert meta["hanzi"] == {"pen": 1}
+
+
+def test_character_partition_preserves_comparison_set():
+    pytest.importorskip("skimage")
+    import numpy as np
+
+    from inkleaf.notebook.train import partition
+
+    prior = json.loads(PROFILE.read_text())["unseen"]
+    original = sorted("".join(row["letters"] for row in prior["folds"]))
+    chars, splits, count = partition(original + ["外", "鲸", "鲸", "能"], {"能"}, prior)
+    assert chars[:count] == "".join(original)
+    assert chars.count("鲸") == 1 and splits[chars.index("鲸")] >= 0
+    assert chars[-1] == "能" and splits[-1] == -1
+    for i, row in enumerate(prior["folds"]):
+        assert set(np.array(list(chars))[splits == i]).intersection(original) == set(row["letters"])
+
+
+def test_style_uses_all_variants_and_roundtrips():
+    import torch
+
+    from inkleaf.notebook.style import ShapeModel, aggregate, fit_style
+
+    masks = torch.zeros(3, 1, 64, 64)
+    masks[0, :, 10:50, 15:20] = 1
+    masks[1, :, 10:50, 35:40] = 1
+    masks[2, :, 10:15, 20:50] = 1
+    target, moments = aggregate(masks, torch.tensor([0, 0, 1]), 2)
+    assert torch.equal(target[0], (masks[0] + masks[1]) / 2)
+    assert torch.equal(target[1], masks[2])
+    assert torch.isfinite(moments).all()
+    with pytest.raises(ValueError, match="原稿"):
+        aggregate(masks, torch.tensor([0, 0, 1]), 3)
+
+    x = masks[[0, 2]]
+    model = fit_style(x, target, moments, epochs=2)
+    loaded = ShapeModel.load(json.loads(json.dumps(model.export(), allow_nan=False)))
+    assert torch.equal(model(x), loaded(x))
+    assert torch.isfinite(loaded(x)).all()
+    assert not torch.equal(model(x), x)
+
+
+def test_stale_style_weights_are_ignored(tmp_path):
+    pytest.importorskip("skimage")
+    from inkleaf.notebook.style import ShapeModel
+    from inkleaf.notebook.writer import Notebook
+
+    folder = tmp_path / "pdf"
+    folder.mkdir()
+    stats = json.loads(PROFILE.read_text())
+    stats["index_sha256"] = "same"
+    stats["unseen"]["model"] = ShapeModel().export()
+    (folder / "summary.json").write_text(json.dumps(stats))
+    for index in ("same", "different"):
+        with gzip.open(folder / "ink.json.gz", "wt") as stream:
+            json.dump({"sha256": stats["sha256"], "index_sha256": index, "samples": []}, stream)
+        engine = Notebook(tmp_path)
+        assert (engine.model is not None) == (index == "same")

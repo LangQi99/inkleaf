@@ -1,4 +1,4 @@
-"""Inference-only SDT backbone (Dai et al., CVPR 2023). See LICENSE-SDT.
+"""SDT backbone (Dai et al., CVPR 2023). See LICENSE-SDT.
 
 Batch-first equivalent of the released Chinese checkpoint. Decode one token
 per step, keeping past keys/values instead of recomputing the whole sequence.
@@ -6,6 +6,7 @@ per step, keeping past keys/values instead of recomputing the whole sequence.
 
 import math
 import random
+from copy import deepcopy
 
 import numpy as np
 import torch
@@ -17,6 +18,13 @@ from .assets import MODEL_SHA, WEIGHTS, sha256, templates
 from .samples import extract, reference_strokes, traces
 
 D = 512
+# The checkpoint predicts 3 pen logits, 20 mixture logits, then the x/y means.
+MOTION = slice(23, 63)
+
+
+def motion_means(pred):
+    mix = pred[..., 3:23].argmax(-1, keepdim=True)
+    return torch.cat([pred[..., j : j + 20].gather(-1, mix) for j in (23, 43)], -1)
 
 
 def cnn():
@@ -92,6 +100,7 @@ class SDT(nn.Module):
         self.wri_decoder, self.gly_decoder = decoder(), decoder()
         self.SeqtoEmb = Projection(5, D)
         self.EmbtoSeq = Projection(D, 123)
+        self.prefix_head = None
         if sha256(WEIGHTS) != MODEL_SHA:
             raise ValueError("权重已变化，请重新运行 python -m inkleaf.assets")
         state = torch.load(WEIGHTS, weights_only=True, map_location="cpu")
@@ -110,6 +119,18 @@ class SDT(nn.Module):
             return self.writer_head(memory), self.glyph_head(memory)
         return trunk.encoder(x).mean(1, keepdim=True)
 
+    @torch.no_grad()
+    def set_motion(self, weight, bias):
+        """Replace SDT's coordinate rows while preserving the original decoding history."""
+        layer = self.EmbtoSeq.fc_2
+        for src, dst in ((weight, layer.weight[MOTION]), (bias, layer.bias[MOTION])):
+            if src.shape != dst.shape or src.dtype != dst.dtype or not src.isfinite().all():
+                raise ValueError("笔迹微调参数无效")
+        if self.prefix_head is None:
+            self.prefix_head = deepcopy(self.EmbtoSeq)
+        layer.weight[MOTION].copy_(weight)
+        layer.bias[MOTION].copy_(bias)
+
     def generate(self, content, writer, glyph, steps=124, adapter=None):
         if adapter is not None:
             writer, glyph = adapter.writer(writer), adapter.glyph(glyph)
@@ -117,6 +138,7 @@ class SDT(nn.Module):
         w = [LayerCache(layer, writer, steps) for layer in self.wri_decoder.layers]
         g = [LayerCache(layer, glyph, steps) for layer in self.gly_decoder.layers]
         rows, states = [], []
+        head = self.EmbtoSeq if self.prefix_head is None else self.prefix_head
         done = torch.zeros(x.size(0), dtype=torch.bool, device=x.device)
         for i in range(steps):
             x = x * math.sqrt(D) + self.pos[:, i : i + 1]
@@ -129,17 +151,20 @@ class SDT(nn.Module):
             if adapter is not None:
                 x = adapter.decoder(x)
             states.append(x)
-            pred = self.EmbtoSeq(x)
-            mix = pred[:, :, 3:23].argmax(-1, keepdim=True)
-            motion = [pred[:, :, j : j + 20].gather(2, mix) for j in (23, 43)]
+            pred = head(x)
             pen = pred[:, :, :3].argmax(-1)
-            row = torch.cat([*motion, F.one_hot(pen, 3).float()], -1)
+            row = torch.cat([motion_means(pred), F.one_hot(pen, 3).float()], -1)
             rows.append(row)
             done |= pen[:, 0] == 2
             if done.all():
                 break
             x = self.SeqtoEmb(row)
-        return torch.cat(rows, 1), torch.cat(states, 1)
+        rows, states = torch.cat(rows, 1), torch.cat(states, 1)
+        if self.prefix_head is not None:
+            # Match the frozen prefixes used during training. Feeding tuned coordinates
+            # back into the next step can change pen-up decisions in long characters.
+            rows = torch.cat([motion_means(self.EmbtoSeq(states)), rows[..., 2:]], -1)
+        return rows, states
 
 
 class Backbone:

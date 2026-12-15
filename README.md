@@ -6,7 +6,7 @@
 
 ![数字、大小写英文字母与公式手写样张，含晶体能带、求和、积分和一元二次方程](examples/formulas-a76d0cfd.png)
 
-[快速开始](#快速开始) · [补写自己的字](#补写自己的字) · [命令行导出](#命令行导出) · [训练与评测](#训练与评测)
+[快速开始](#快速开始) · [补写自己的字](#补写自己的字) · [公式](#数字字母与公式) · [命令行导出](#命令行导出) · [训练与评测](#训练与评测)
 
 ## 快速开始
 
@@ -38,6 +38,21 @@ uv run --frozen --extra notebook python -m inkleaf.notebook serve --open
 3. 再写一句「春天来了」，看看同一个「春」在新句子里的效果。
 
 同一个字只需补写一次。补写列表会自动去重，正文统计则按每个字出现的次数计算。笔迹保存在 `local/ink-study/captures/`，下次启动会自动载入。
+
+## 数字、字母与公式
+
+数字和英文字母可以直接输入。想试试分数、根号和上下标，点试写页的 **公式**，再点 **生成手写页**。也可以在正文中用一对 `$` 标出公式。
+
+```text
+能带的周期性 $E(k)=E(k+\frac{2n\pi}{a})$
+$x_{1,2}=\frac{-b\pm\sqrt{b^2-4ac}}{2a}$
+$\sum_{n=1}^{N} n=\frac{N(N+1)}{2}$
+$\int_0^1 x^3\,dx=\frac{1}{4}$
+```
+
+支持常用 LaTeX 数学写法和 `x²`、`a₁` 等字符。每个公式写在同一行里，暂不支持矩阵和多行对齐。更多写法见[公式示例](examples/formulas.txt)。
+
+补写页也能录入数字和英文字母，区分大小写。保存后，正文和公式都会优先用亲笔字形。没有数理字库时会使用通用笔形。
 
 ## 命令行导出
 
@@ -132,7 +147,29 @@ uv run --frozen --extra notebook python -m inkleaf.notebook train
 
 重建的字库和校准报告分别保存在 `local/ink-study/pdf/ink.json.gz` 和 `local/ink-study/pdf/summary.json`。重启试写页服务后生效。
 
+还可以用同一批原稿微调 SDT 预测笔尖横向、纵向位移的权重。程序先按字汇总所有写法，再把预测轨迹绘成墨迹，和原稿轮廓比较。原模型负责决定何时提笔、何时结束，微调只改变笔尖的移动。PDF 里的轮廓无法还原实际书写时的速度和压力。
+
+```bash
+uv run --frozen --extra notebook python -m inkleaf.notebook finetune
+```
+
+`finetune` 会在本机生成 `local/ink-study/pdf/motion.pt`。下次启动 `serve` 或 `write` 时，如果原稿、分字索引、底模和适配器版本都匹配，程序会自动加载。给这两个命令加上 `--no-motion` 可以用同一种子对照微调前的结果。字库里的原字和你亲笔补写的字仍会优先使用。
+
 </details>
+
+### 训练数理笔迹
+
+这一步需要带矢量笔画的笔记和对应的逐字符标注。默认读取 `local/ink-study/pdf/` 下的 `notebook.pdf` 和 `notation-index.json`，也可用 `--pdf` 和 `--index` 指定文件。标注里的 `sha256` 对应原始 PDF，`page` 从 1 开始，`ids` 是 PyMuPDF `get_cdrawings()` 中组成该字的填充路径 `seqno`。下面仅展示一条标注的格式。
+
+```json
+{"sha256":"…","samples":[{"ch":"x","page":1,"ids":[12,13]}]}
+```
+
+```bash
+uv run --frozen --extra notebook python -m inkleaf.notebook train-math
+```
+
+训练需至少五种字符。验证时，同一字符的不同写法放在同一组，分五次留出评测。之后用全部样本拟合轮廓校正模型，并从原稿估计字距、上下标大小和分式间距。生成公式时按表达式结构排版，优先复用原字和分数线，缺字用模型调整通用笔形。原稿、数理标注和生成的 `notation.json.gz` 都留在本机。训练完成后重启试写服务即可使用。
 
 ## 数据与隐私
 
