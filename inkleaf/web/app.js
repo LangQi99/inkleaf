@@ -22,6 +22,7 @@ if(notebook){
 }
 let result=null, seed=42, page=0, samples={}, busy=false, urls=[];
 function refresh() {
+  for (const id of ["mistake","position","roughness"]) $(id+"-value").textContent=$(id).value+"%";
   $("count").textContent=Array.from(text.value).length+" / 2000";
   $("font-value").textContent=$("em").value;
   $("pen-value").textContent=(Number($("pen").value)/100).toFixed(2);
@@ -55,7 +56,9 @@ async function write(initial=false) {
   if(busy) return;
   busy=true;
   const options={seed,em:+$("em").value,pen:+$("pen").value/100,ink:editor.elements.ink.value,
-    paper:editor.elements.paper.value,size:editor.elements.size.value,heading:$("heading").checked};
+    paper:editor.elements.paper.value,size:editor.elements.size.value,heading:$("heading").checked,
+    mistake:+$("mistake").value,position:+$("position").value,roughness:+$("roughness").value,background:editor.elements.background.value,dpi:+editor.elements.dpi.value};
+  if (!initial && Math.max(options.mistake,options.position,options.roughness)>=30 && !window.confirm("手写效果达到 30% 或以上，继续生成？")) { busy=false; return; }
   const body=JSON.stringify({text:text.value,options});
   $("exports").hidden=true;
   $("paper").classList.add("busy");

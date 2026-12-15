@@ -183,3 +183,28 @@ def test_formula_scaling_and_operator_limits(notebook):
     assert meta["glyphs"][0]["scale"] < 1
     with pytest.raises(ValueError, match="太长"):
         notebook.create("$" + "=".join(["a"] * 80) + "$", Settings(em=88))
+
+
+def test_manuscript_reserves_formula_cells(notebook):
+    text = "0" * 19 + r"$x_1^2=\frac{1}{2}$" + "Z"
+    _, _, meta = notebook.create(text, Settings(paper="manuscript"))
+    row = meta["glyphs"]
+    assert len(row) == 21 and row[19]["source"] == "formula"
+    assert row[19]["y"] > row[18]["y"]
+    assert row[-1]["x"] > row[19]["x"] + row[19]["width"] * meta["settings"]["em"]
+    assert not any("crossed_out" in v for v in row)
+
+
+def test_export_resolution_and_alpha(notebook):
+    import io
+
+    from PIL import Image
+
+    from inkleaf.notebook.writer import compose
+
+    for dpi in [200, 300, 600]:
+        _, images, meta = compose(notebook, r"$E=mc^2$", Settings(background="ink", dpi=dpi))
+        with Image.open(io.BytesIO(images[0])) as page:
+            assert page.size == (round(WIDTH * dpi / 200), round(meta["heights"][0] * dpi / 200))
+            assert page.mode == "RGBA" and page.getchannel("A").getextrema() == (0, 255)
+        assert meta["coordinate_dpi"] == 200 and meta["dpi"] == dpi

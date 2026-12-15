@@ -1,0 +1,3 @@
+# The training profile records the SHA-256 of these files as raw bytes.
+/data/medians.json text eol=lf
+/data/lines.json text eol=lf

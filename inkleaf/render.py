@@ -7,7 +7,10 @@ import pypdfium2 as pdfium
 from reportlab.lib.colors import HexColor
 from reportlab.pdfgen.canvas import Canvas
 
-DPI = 200
+from . import paper
+from .paper import Rule
+
+DPI = paper.DPI
 INK = {"black": "#171922", "blue": "#203D80"}
 
 
@@ -48,70 +51,74 @@ def add_stroke(canvas, stroke, pen):
         canvas.circle(*pts[i], width[i] / 2, stroke=0, fill=1)
 
 
-def background(canvas, page, settings):
-    w, h = page["width"], page["height"]
-    canvas.setFillColor(HexColor("#ffffff"))
-    canvas.rect(0, 0, w, h, stroke=0, fill=1)
-    em = settings.em
-    if settings.paper == "lined":
-        canvas.setStrokeColor(HexColor("#CFD5DA"))
-        canvas.setLineWidth(1.6)
-        rows = [row["y"] + em * 0.58 for row in page["lines"]]
-        if settings.size == "a4" and rows:
-            while rows[-1] + 2 * em < h - 65:
-                rows.append(rows[-1] + em * 1.97)
-        for y in rows:
-            canvas.line(58, y, w - 58, y)
-    if settings.paper == "grid":
-        canvas.setStrokeColor(HexColor("#DAE6E4"))
-        canvas.setLineWidth(1)
-        side = em * 0.73
-        for x in np.arange(44, w - 40, side):
-            canvas.line(x, 38, x, h - 38)
-        for y in np.arange(38, h - 34, side):
-            canvas.line(44, y, w - 44, y)
-    canvas.setLineCap(1)
-    for row in page["lines"]:
-        if row["highlight"]:
-            canvas.setStrokeColor(HexColor("#F9D2DD"))
-            canvas.setLineWidth(em * 0.72)
-            canvas.line(
-                row["left"] - 4, row["y"] + 0.14 * em, row["right"] + 4, row["y"] + 0.11 * em
-            )
+def correction(canvas, index, char, x, y, width, height, settings):
+    """Mark selected characters within their own ink rectangle."""
+    import random
+
+    rng = random.Random(f"correction/{settings.seed}/{index}")
+    if not char.isalnum() or rng.random() >= settings.mistake / 100:
+        return False
+    canvas.saveState()
+    canvas.setStrokeColor(HexColor(INK[settings.ink]))
+    canvas.setLineWidth(max(0.8, min(2.8, width * 0.05)))
+    path = canvas.beginPath()
+    path.moveTo(x, y + height * 0.62)
+    for i in range(rng.randint(2, 4)):
+        path.lineTo(x + width * (0.96 if i % 2 == 0 else 0.04), y + height * rng.uniform(0.27, 0.7))
+    canvas.drawPath(path)
+    canvas.restoreState()
+    return True
 
 
 def render(pages, glyphs, settings):
     buf = io.BytesIO()
     canvas = Canvas(buf, pageCompression=1, invariant=1)
     canvas.setTitle("墨页")
-    factor = 72 / DPI
-    for page in pages:
-        w, h = page["width"], page["height"]
-        canvas.setPageSize((w * factor, h * factor))
-        canvas.translate(0, h * factor)
-        canvas.scale(factor, -factor)
-        background(canvas, page, settings)
-        canvas.setFillColor(HexColor(INK[settings.ink]))
-        for box in page["glyphs"]:
-            g = glyphs[box["id"]]
-            box["strokes"] = []
-            for path in g.paths:
-                xyz = path * [box["scale"], box["scale"], 1] + [box["x"], box["y"], 0]
-                box["strokes"].append(xyz.round(4).tolist())
-                add_stroke(canvas, xyz, box["pen"])
+    for index, page in enumerate(pages):
+        width, height = page["width"], page["height"]
+        rules = [
+            Rule(
+                y=row["y"] + settings.em * 0.58,
+                left=row["left"],
+                right=row["right"],
+                highlight=bool(row.get("highlight")),
+                baseline=row["y"],
+            )
+            for row in page["lines"]
+        ]
+        with paper.page(canvas, width, height, rules, settings, index):
+            canvas.setFillColor(HexColor(INK[settings.ink]))
+            for box in page["glyphs"]:
+                g = glyphs[box["id"]]
+                box["strokes"] = []
+                for path in g.paths:
+                    xyz = path * [box["scale"], box["scale"], 1] + [box["x"], box["y"], 0]
+                    box["strokes"].append(xyz.round(4).tolist())
+                    add_stroke(canvas, xyz, box["pen"])
+                if correction(
+                    canvas, box["id"], box["char"], box["x"], box["y"], box["w"], box["h"], settings
+                ):
+                    box["crossed_out"] = True
         canvas.showPage()
     canvas.save()
     pdf = buf.getvalue()
     images = []
     with pdfium.PdfDocument(pdf) as doc:
-        for index, page in enumerate(pages):
-            src = doc[index]
+        for index, src in enumerate(doc):
             try:
-                pix = src.render(scale=DPI / 72)
+                clear = settings.background == paper.INK
+                pix = src.render(
+                    scale=paper.render_scale(settings),
+                    **({"fill_color": (255, 255, 255, 0), "maybe_alpha": True} if clear else {}),
+                )
                 try:
-                    bitmap = pix.to_pil().crop((0, 0, page["width"], page["height"]))
+                    page = pages[index]
+                    ratio = settings.dpi / DPI
+                    bitmap = pix.to_pil().crop(
+                        (0, 0, round(page["width"] * ratio), round(page["height"] * ratio))
+                    )
                     png = io.BytesIO()
-                    bitmap.save(png, format="PNG", dpi=(DPI, DPI))
+                    bitmap.save(png, format="PNG", dpi=paper.output_dpi(settings))
                     images.append(png.getvalue())
                 finally:
                     pix.close()

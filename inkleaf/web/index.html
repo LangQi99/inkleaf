@@ -25,7 +25,20 @@
       <div class="row"><span>纸张</span><div class="seg">
         <label><input type="radio" name="paper" value="lined" checked><span>横线</span></label>
         <label><input type="radio" name="paper" value="grid"><span>方格</span></label>
+        <label><input type="radio" name="paper" value="letter"><span>信稿纸</span></label>
+        <label><input type="radio" name="paper" value="manuscript"><span>400 字稿纸</span></label>
         <label><input type="radio" name="paper" value="plain"><span>白纸</span></label>
+      </div></div>
+      <div class="row"><span>背景</span><div class="seg">
+        <label><input type="radio" name="background" value="print" checked><span>打印版</span></label>
+        <label><input type="radio" name="background" value="photo"><span>实拍版</span></label>
+        <label><input type="radio" name="background" value="ink"><span>仅笔迹</span></label>
+      </div></div>
+      <details><summary>手写效果</summary><div class="row"><label for="mistake">随机划掉文字</label><input type="range" id="mistake" min="0" max="100" value="0"><output id="mistake-value" for="mistake">0%</output></div><div class="row"><label for="position">位置起伏</label><input type="range" id="position" min="0" max="100" value="10"><output id="position-value" for="position">10%</output></div><div class="row"><label for="roughness">笔画扰动</label><input type="range" id="roughness" min="0" max="100" value="0"><output id="roughness-value" for="roughness">0%</output></div></details>
+      <div class="row"><span>清晰度</span><div class="seg">
+        <label><input type="radio" name="dpi" value="200" checked><span>200</span></label>
+        <label><input type="radio" name="dpi" value="300"><span>300</span></label>
+        <label><input type="radio" name="dpi" value="600"><span>600</span></label>
       </div></div>
       <div class="row"><span>页面</span><div class="seg">
         <label><input type="radio" name="size" value="note" checked><span>随内容</span></label>

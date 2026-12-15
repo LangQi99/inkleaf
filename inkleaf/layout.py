@@ -56,16 +56,32 @@ class Settings:
     size: str = "note"
     heading: bool = True
     pen: float = 1.0
+    background: str = "print"
+    dpi: int = 200
+
+    mistake: int = 0
+    position: int = 10
+    roughness: int = 0
 
     def __post_init__(self):
-        if self.paper not in ("lined", "plain", "grid") or self.ink not in ("black", "blue"):
-            raise ValueError("未知纸张或墨色")
+        if any(
+            type(v) is not int or not 0 <= v <= 100
+            for v in (self.mistake, self.position, self.roughness)
+        ):
+            raise ValueError("手写效果百分比须为 0 到 100 的整数")
+        if self.paper not in ("lined", "plain", "grid", "letter", "manuscript"):
+            raise ValueError("未知纸张")
+        if self.background not in ("print", "photo", "ink"):
+            raise ValueError("未知纸张背景")
+        if self.ink not in ("black", "blue"):
+            raise ValueError("未知墨色")
         if (
             self.size not in ("note", "a4")
             or not 36 <= self.em <= 88
             or not 0.6 <= self.pen <= 1.35
+            or self.dpi not in (200, 300, 600)
         ):
-            raise ValueError("页面、字号或笔宽超出范围")
+            raise ValueError("页面、字号、笔宽或清晰度超出范围")
 
 
 def extent(g, stats):
@@ -141,11 +157,16 @@ def layout(text, glyphs, profile, settings, plan=None):
     em = settings.em
     first_end = text.find("\n")
     title = settings.heading and first_end > 0
+    motion = (settings.position / 10) ** 0.5
     default_gap = max(0.14, min(profile["gap_em"] * 0.72, 0.26))
     measures = {}
     for i, g in glyphs.items():
         r = random.Random(stable_seed(g.seed, i))
-        factor = extent(g, profile["chars"]) * r.uniform(0.95, 1.045) * scales.get(i, 1.0)
+        factor = (
+            extent(g, profile["chars"])
+            * (1 + motion * r.uniform(-0.05, 0.045))
+            * scales.get(i, 1.0)
+        )
         if title and i < first_end:
             factor *= 1.065
         scale = em * factor
@@ -203,9 +224,9 @@ def layout(text, glyphs, profile, settings, plan=None):
                     if cursor == 0
                     else 0
                 )
-                left = indent + rng.uniform(0, 0.19)
+                left = indent + motion * rng.uniform(0, 0.19)
                 step = 1.97
-                gap = default_gap * rng.uniform(0.92, 1.045)
+                gap = default_gap * (1 + motion * rng.uniform(-0.08, 0.045))
                 limit = cursor + 1
                 while limit < len(ids):
                     current = ids[cursor : limit + 1]
@@ -238,14 +259,14 @@ def layout(text, glyphs, profile, settings, plan=None):
             for j, (idx, x) in enumerate(coords):
                 g = glyphs[idx]
                 scale, w, h, pen = measures[idx]
-                center = y + em * (
+                center = y + em * motion * (
                     drift * j / len(line)
                     + 0.036 * math.sin(wave + j * 0.52)
                     + rng.uniform(-0.028, 0.028)
                 )
                 ch = g.char
                 if ch.isdigit() or (ch.isascii() and ch.isalpha()):
-                    center = y + em * 0.355 - h / 2 + rng.uniform(-0.018, 0.018) * em
+                    center = y + em * 0.355 - h / 2 + motion * rng.uniform(-0.018, 0.018) * em
                 elif ch in LOW:
                     center += 0.314 * em
                 elif ch in "’‘“”'\"":
@@ -272,6 +293,33 @@ def layout(text, glyphs, profile, settings, plan=None):
         pages[-1]["height"] = min(
             HEIGHT, math.ceil(pages[-1]["lines"][-1]["y"] + em * 0.92 + MARGIN)
         )
+    if settings.paper == "manuscript":
+        from . import paper
+
+        boxes = {b["id"]: b for page in pages for b in page["glyphs"]}
+        pages = []
+        for n, row, chars in paper.manuscript_rows(text):
+            while len(pages) <= n:
+                pages.append({"width": WIDTH, "height": HEIGHT, "lines": [], "glyphs": []})
+            for col, idx in chars:
+                box = boxes[idx]
+                x, y, factor = paper.cell_fit(WIDTH, row, col, box["w"], box["h"], settings, idx)
+                box.update(x=x, y=y)
+                for key in ("w", "h", "scale", "pen"):
+                    box[key] *= factor
+                pages[n]["glyphs"].append(box)
+            if chars:
+                a, b = boxes[chars[0][1]], boxes[chars[-1][1]]
+                pages[n]["lines"].append(
+                    {
+                        "start": a["id"],
+                        "end": b["id"],
+                        "left": a["x"],
+                        "right": b["x"] + b["w"],
+                        "y": paper.cell(WIDTH, row, 0)[1] + paper.cell(WIDTH, row, 0)[2] / 2,
+                        "highlight": title and a["id"] < first_end,
+                    }
+                )
     validate(pages, glyphs)
     return pages
 

@@ -6,7 +6,9 @@ import pytest
 import torch
 from PIL import Image
 from pypdf import PdfReader
+from reportlab.pdfgen.canvas import Canvas
 
+from inkleaf import paper
 from inkleaf.assets import CONTENT, MEDIANS, MODEL_SHA, WEIGHTS, sha256
 from inkleaf.capture import read_capture
 from inkleaf.generator import Generator
@@ -114,6 +116,22 @@ def test_decoder_cache_matches_teacher(model):
         torch.testing.assert_close(
             pressure, model.adapter.pressure(states).squeeze(-1), atol=1e-5, rtol=1e-5
         )
+
+
+def test_photo_ink_aligns_with_paper(monkeypatch):
+    canvas = Canvas(io.BytesIO())
+    width, height = 240, 320
+    corners = []
+
+    def record_sheet(image, x, y, w, h):
+        corners.extend([canvas.absolutePosition(x, y + h), canvas.absolutePosition(x + w, y)])
+
+    monkeypatch.setattr(canvas, "drawImage", record_sheet)
+    monkeypatch.setattr(paper, "_custom_paper", lambda *args: None)
+    with paper.page(canvas, width, height, [], Settings(background="photo")):
+        assert canvas.absolutePosition(0, 0) == pytest.approx(corners[0])
+        assert canvas.absolutePosition(width, height) == pytest.approx(corners[1])
+    assert canvas.absolutePosition(width, height) == pytest.approx((width, height))
 
 
 def test_pdf_png_json_and_seed(model, tmp_path):
